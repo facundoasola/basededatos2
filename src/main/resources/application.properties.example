@@ -1,0 +1,27 @@
+# ============================================
+# EJEMPLO DE CONFIGURACIÓN
+# Copia este archivo a application.properties
+# y ajusta los valores según tu entorno
+# ============================================
+
+# SQL Configuration (DolphinDB MySQL en puerto 3306)
+sql.url=jdbc:mysql://localhost:3306/poliglota?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+sql.user=root
+sql.password=tu_password_aqui
+
+# MongoDB Configuration
+mongo.uri=mongodb://localhost:27017
+mongo.db=poliglota
+
+# MongoDB con autenticación (opcional)
+# mongo.uri=mongodb://usuario:password@localhost:27017/?authSource=admin
+
+# ObjectDB Configuration
+objectdb.path=./data/objectdb/poliglota.odb
+
+# Redis Configuration
+redis.host=localhost
+redis.port=6379
+
+# Redis con autenticación (opcional)
+# redis.password=tu_password
