@@ -1,24 +1,73 @@
 package com.dbtest;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
-import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
-import com.mongodb.client.MongoDatabase;
+// DAOs SQL
+import com.dbtest.dao.*;
+import com.dbtest.dao.mongo.*;
+import com.dbtest.dao.objectdb.*;
+import com.dbtest.dao.redis.RedisManager;
+
+// DB Managers
+import com.dbtest.db.*;
+
+// Models SQL
+import com.dbtest.model.*;
+import com.dbtest.model.mongo.*;
+import com.dbtest.model.objectdb.*;
+import com.dbtest.model.redis.*;
+
+// MongoDB
+import com.mongodb.client.*;
 import org.bson.Document;
+
+// Redis
 import redis.clients.jedis.Jedis;
 
+// ObjectDB
 import javax.persistence.*;
-import java.io.FileInputStream;
-import java.io.InputStream;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.Statement;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Properties;
 
+// Standard Java
+import java.io.*;
+import java.sql.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import java.util.Scanner;
+
+// HikariCP
+import com.zaxxer.hikari.*;
+
+/**
+ * Terminal Interactiva - Sistema de Gestión de Sensores Poliglota
+ * Integra MySQL, MongoDB, Redis y ObjectDB
+ */
 public class Main {
+    
+    private static Scanner scanner = new Scanner(System.in);
+    private static DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    
+    // Session state
+    private static Usuario usuarioActual = null;
+    private static Rol rolActual = null;
+    
+    // DAOs SQL (ACID Transactions)
+    private static UsuarioDAO usuarioDAO = new UsuarioDAO();
+    private static RolDAO rolDAO = new RolDAO();
+    private static FacturaDAO facturaDAO = new FacturaDAO();
+    
+    // DAOs MongoDB
+    private static SensorDataDAO sensorDataDAO = new SensorDataDAO();
+    private static AlertLogDAO alertLogDAO = new AlertLogDAO();
+    private static ProcessLogDAO processLogDAO = new ProcessLogDAO();
+    private static MessageDAO messageDAO = new MessageDAO();
+    
+    // DAOs ObjectDB
+    private static ProcesoDAO procesoDAO = new ProcesoDAO();
+    private static EjecucionDAO ejecucionDAO = new EjecucionDAO();
+    private static AlertaDAO alertaDAO = new AlertaDAO();
+    
+    // Redis Manager
+    // Note: RedisManager uses static methods, no instance needed
     
     private static Properties config = new Properties();
     private static boolean allOk = true;

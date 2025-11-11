@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<persistence xmlns="http://xmlns.jcp.org/xml/ns/persistence"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/persistence
+             http://xmlns.jcp.org/xml/ns/persistence/persistence_2_1.xsd"
+             version="2.1">
+    
+    <persistence-unit name="objectdb:data/objectdb/procesos.odb">
+        <provider>com.objectdb.jpa.Provider</provider>
+        
+        <!-- Entidades del modelo -->
+        <class>com.dbtest.model.objectdb.Proceso</class>
+        <class>com.dbtest.model.objectdb.Ejecucion</class>
+        <class>com.dbtest.model.objectdb.SolicitudProceso</class>
+        <class>com.dbtest.model.objectdb.Alerta</class>
+        
+        <properties>
+            <!-- Configuración de ObjectDB -->
+            <property name="objectdb.temp.path" value="data/objectdb/temp" />
+            <property name="objectdb.conf" value="META-INF/objectdb.conf" />
+        </properties>
+    </persistence-unit>
+    
+</persistence>
