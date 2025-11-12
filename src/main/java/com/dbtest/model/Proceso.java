@@ -1,16 +1,18 @@
 package com.dbtest.model;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 
 /**
- * Clase que representa la entidad Proceso en la base de datos.
- * Define los procesos que pueden ser ejecutados en el sistema.
+ * Modelo que representa un Proceso/Consulta en el sistema.
+ * Usado para definir los servicios disponibles y sus costos.
  */
 public class Proceso {
     private Integer id;
     private String nombre;
     private String descripcion;
     private String tipo; // BATCH, REAL_TIME, SCHEDULED
+    private BigDecimal costo; // Costo de ejecución (0 = gratis)
     private String comando;
     private String parametrosDefecto;
     private Integer tiempoEstimadoMinutos;
@@ -21,17 +23,12 @@ public class Proceso {
     public Proceso() {
     }
 
-    public Proceso(Integer id, String nombre, String descripcion, String tipo, String comando, 
-                   String parametrosDefecto, Integer tiempoEstimadoMinutos, Boolean activo, Timestamp fechaCreacion) {
+    public Proceso(Integer id, String nombre, String descripcion, String tipo, BigDecimal costo) {
         this.id = id;
         this.nombre = nombre;
         this.descripcion = descripcion;
         this.tipo = tipo;
-        this.comando = comando;
-        this.parametrosDefecto = parametrosDefecto;
-        this.tiempoEstimadoMinutos = tiempoEstimadoMinutos;
-        this.activo = activo;
-        this.fechaCreacion = fechaCreacion;
+        this.costo = costo;
     }
 
     // Getters y Setters
@@ -65,6 +62,14 @@ public class Proceso {
 
     public void setTipo(String tipo) {
         this.tipo = tipo;
+    }
+
+    public BigDecimal getCosto() {
+        return costo;
+    }
+
+    public void setCosto(BigDecimal costo) {
+        this.costo = costo;
     }
 
     public String getComando() {
@@ -114,11 +119,10 @@ public class Proceso {
                 ", nombre='" + nombre + '\'' +
                 ", descripcion='" + descripcion + '\'' +
                 ", tipo='" + tipo + '\'' +
+                ", costo=" + costo +
                 ", comando='" + comando + '\'' +
-                ", parametrosDefecto='" + parametrosDefecto + '\'' +
                 ", tiempoEstimadoMinutos=" + tiempoEstimadoMinutos +
                 ", activo=" + activo +
-                ", fechaCreacion=" + fechaCreacion +
                 '}';
     }
 }

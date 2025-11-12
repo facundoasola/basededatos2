@@ -194,4 +194,104 @@ public class UsuarioDAO {
 
         return null;
     }
+
+    /**
+     * Busca un usuario por su username.
+     * @param username el nombre de usuario
+     * @return el Usuario encontrado o null si no existe
+     */
+    public Usuario findByUsername(String username) {
+        String sql = "SELECT * FROM Usuario WHERE username = ?";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setString(1, username);
+            ResultSet rs = pstmt.executeQuery();
+
+            if (rs.next()) {
+                Usuario usuario = new Usuario();
+                usuario.setId(rs.getInt("id"));
+                usuario.setUsername(rs.getString("username"));
+                usuario.setEmail(rs.getString("email"));
+                usuario.setPasswordHash(rs.getString("password_hash"));
+                usuario.setNombreCompleto(rs.getString("nombre_completo"));
+                usuario.setRolId(rs.getInt("rol_id"));
+                usuario.setActivo(rs.getBoolean("activo"));
+                usuario.setFechaRegistro(rs.getTimestamp("fecha_registro"));
+                usuario.setUltimoAcceso(rs.getTimestamp("ultimo_acceso"));
+                return usuario;
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error al buscar usuario: " + e.getMessage());
+            e.printStackTrace();
+        }
+
+        return null;
+    }
+
+    /**
+     * Verifica si el password proporcionado coincide con el hash almacenado.
+     * Por simplicidad, en este demo se compara directamente con el hash almacenado.
+     * En producción, se debería usar BCrypt o similar.
+     * 
+     * @param usuario el usuario a verificar
+     * @param password el password en texto plano
+     * @return true si coincide, false en caso contrario
+     */
+    public boolean verificarPassword(Usuario usuario, String password) {
+        if (usuario == null || password == null) {
+            return false;
+        }
+        // En este demo, el password_hash es simplemente "hash_{username}_{password}"
+        // Por ejemplo: "hash_admin_123" significa password = "123"
+        String expectedHash = "hash_" + usuario.getUsername() + "_" + password;
+        return expectedHash.equals(usuario.getPasswordHash());
+    }
+
+    /**
+     * Actualiza el campo ultimo_acceso del usuario a la fecha/hora actual.
+     * @param usuarioId el ID del usuario
+     */
+    public void actualizarUltimoAcceso(int usuarioId) {
+        String sql = "UPDATE Usuario SET ultimo_acceso = CURRENT_TIMESTAMP WHERE id = ?";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, usuarioId);
+            pstmt.executeUpdate();
+
+        } catch (SQLException e) {
+            System.err.println("Error al actualizar último acceso: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Obtiene el nombre del rol de un usuario.
+     * @param rolId el ID del rol
+     * @return el nombre del rol o "DESCONOCIDO"
+     */
+    public String obtenerNombreRol(int rolId) {
+        String sql = "SELECT nombre FROM Rol WHERE id = ?";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, rolId);
+            ResultSet rs = pstmt.executeQuery();
+
+            if (rs.next()) {
+                return rs.getString("nombre");
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error al obtener nombre de rol: " + e.getMessage());
+            e.printStackTrace();
+        }
+
+        return "DESCONOCIDO";
+    }
 }

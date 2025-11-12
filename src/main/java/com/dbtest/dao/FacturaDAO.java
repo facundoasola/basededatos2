@@ -108,6 +108,45 @@ public class FacturaDAO {
     }
 
     /**
+     * Inserta una nueva factura en la base de datos.
+     * @param factura Objeto Factura a insertar
+     * @return true si se insertó correctamente, false en caso contrario
+     */
+    public boolean insert(Factura factura) {
+        String sql = "INSERT INTO Factura (usuario_id, numero_factura, concepto, monto, fecha_vencimiento, estado) " +
+                     "VALUES (?, ?, ?, ?, ?, ?)";
+
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+
+            pstmt.setInt(1, factura.getUsuarioId());
+            pstmt.setString(2, factura.getNumeroFactura());
+            pstmt.setString(3, factura.getConcepto());
+            pstmt.setBigDecimal(4, factura.getMonto());
+            pstmt.setDate(5, factura.getFechaVencimiento());
+            pstmt.setString(6, factura.getEstado() != null ? factura.getEstado() : "PENDIENTE");
+            
+            int affectedRows = pstmt.executeUpdate();
+            
+            if (affectedRows > 0) {
+                // Obtener el ID generado
+                try (ResultSet generatedKeys = pstmt.getGeneratedKeys()) {
+                    if (generatedKeys.next()) {
+                        factura.setId(generatedKeys.getInt(1));
+                    }
+                }
+                return true;
+            }
+            return false;
+
+        } catch (SQLException e) {
+            System.err.println("Error al insertar factura: " + e.getMessage());
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    /**
      * Obtiene todas las facturas de la base de datos.
      * @return Lista de objetos Factura
      */
@@ -207,5 +246,95 @@ public class FacturaDAO {
             }
         }
         System.out.println("===================================================\n");
+    }
+
+    /**
+     * Obtiene facturas pendientes de un usuario específico.
+     */
+    public List<Factura> getFacturasPendientesByUsuario(int usuarioId) {
+        List<Factura> facturas = new ArrayList<>();
+        String sql = "SELECT * FROM Factura WHERE usuario_id = ? AND estado = 'PENDIENTE' ORDER BY fecha_vencimiento ASC";
+
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setInt(1, usuarioId);
+            
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    Factura factura = new Factura();
+                    factura.setId(rs.getInt("id"));
+                    factura.setUsuarioId(rs.getInt("usuario_id"));
+                    factura.setNumeroFactura(rs.getString("numero_factura"));
+                    factura.setConcepto(rs.getString("concepto"));
+                    factura.setMonto(rs.getBigDecimal("monto"));
+                    factura.setFechaEmision(rs.getTimestamp("fecha_emision"));
+                    factura.setFechaVencimiento(rs.getDate("fecha_vencimiento"));
+                    factura.setEstado(rs.getString("estado"));
+                    facturas.add(factura);
+                }
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error al obtener facturas pendientes: " + e.getMessage());
+            e.printStackTrace();
+        }
+
+        return facturas;
+    }
+
+    /**
+     * Marca una factura como PAGADA.
+     */
+    public boolean marcarComoPagada(int facturaId) {
+        String sql = "UPDATE Factura SET estado = 'PAGADA' WHERE id = ?";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setInt(1, facturaId);
+            int rowsAffected = pstmt.executeUpdate();
+            return rowsAffected > 0;
+            
+        } catch (SQLException e) {
+            System.err.println("❌ Error al marcar factura como pagada: " + e.getMessage());
+            e.printStackTrace();
+        }
+        
+        return false;
+    }
+
+    /**
+     * Obtiene una factura por su ID.
+     */
+    public Factura getById(int id) {
+        String sql = "SELECT * FROM Factura WHERE id = ?";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setInt(1, id);
+            
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (rs.next()) {
+                    Factura factura = new Factura();
+                    factura.setId(rs.getInt("id"));
+                    factura.setUsuarioId(rs.getInt("usuario_id"));
+                    factura.setNumeroFactura(rs.getString("numero_factura"));
+                    factura.setConcepto(rs.getString("concepto"));
+                    factura.setMonto(rs.getBigDecimal("monto"));
+                    factura.setFechaEmision(rs.getTimestamp("fecha_emision"));
+                    factura.setFechaVencimiento(rs.getDate("fecha_vencimiento"));
+                    factura.setEstado(rs.getString("estado"));
+                    return factura;
+                }
+            }
+            
+        } catch (SQLException e) {
+            System.err.println("Error al obtener factura: " + e.getMessage());
+            e.printStackTrace();
+        }
+        
+        return null;
     }
 }

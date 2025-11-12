@@ -3,6 +3,7 @@ package com.dbtest.model.mongo;
 import org.bson.types.ObjectId;
 
 import java.util.Date;
+import java.util.List;
 
 /**
  * Documento de MongoDB para mensajería interna.
@@ -17,6 +18,7 @@ public class Message {
     private String tipo; // privado o grupal
     private String contenido;
     private Date fechaEnvio;
+    private List<String> participantesGrupo; // IDs de usuarios en grupo (para tipo=grupal)
 
     // Constructores
     public Message() {
@@ -30,6 +32,16 @@ public class Message {
         this.tipo = tipo;
         this.contenido = contenido;
         this.fechaEnvio = fechaEnvio;
+    }
+
+    public Message(ObjectId id, String remitenteId, String tipo, String contenido, 
+                   Date fechaEnvio, List<String> participantesGrupo) {
+        this.id = id;
+        this.remitenteId = remitenteId;
+        this.tipo = tipo;
+        this.contenido = contenido;
+        this.fechaEnvio = fechaEnvio;
+        this.participantesGrupo = participantesGrupo;
     }
 
     // Getters y Setters
@@ -81,6 +93,14 @@ public class Message {
         this.fechaEnvio = fechaEnvio;
     }
 
+    public List<String> getParticipantesGrupo() {
+        return participantesGrupo;
+    }
+
+    public void setParticipantesGrupo(List<String> participantesGrupo) {
+        this.participantesGrupo = participantesGrupo;
+    }
+
     @Override
     public String toString() {
         return "Message{" +
@@ -90,6 +110,7 @@ public class Message {
                 ", tipo='" + tipo + '\'' +
                 ", contenido='" + contenido + '\'' +
                 ", fechaEnvio=" + fechaEnvio +
+                ", participantesGrupo=" + participantesGrupo +
                 '}';
     }
 }

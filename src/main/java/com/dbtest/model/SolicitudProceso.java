@@ -3,8 +3,8 @@ package com.dbtest.model;
 import java.sql.Timestamp;
 
 /**
- * Clase que representa la entidad SolicitudProceso en la base de datos.
- * Registra las solicitudes de ejecución de procesos realizadas por los usuarios.
+ * Modelo que representa una Solicitud de Proceso por parte de un usuario.
+ * Registra cada vez que un usuario ejecuta una consulta/proceso.
  */
 public class SolicitudProceso {
     private Integer id;
@@ -17,22 +17,20 @@ public class SolicitudProceso {
     private Timestamp fechaInicio;
     private Timestamp fechaFin;
 
+    // Datos denormalizados para consultas
+    private String procesoNombre;
+    private String usuarioNombre;
+
     // Constructores
     public SolicitudProceso() {
     }
 
-    public SolicitudProceso(Integer id, Integer procesoId, Integer usuarioId, String parametros, 
-                            String prioridad, String estado, Timestamp fechaSolicitud, 
-                            Timestamp fechaInicio, Timestamp fechaFin) {
-        this.id = id;
+    public SolicitudProceso(Integer procesoId, Integer usuarioId, String parametros, String prioridad) {
         this.procesoId = procesoId;
         this.usuarioId = usuarioId;
         this.parametros = parametros;
         this.prioridad = prioridad;
-        this.estado = estado;
-        this.fechaSolicitud = fechaSolicitud;
-        this.fechaInicio = fechaInicio;
-        this.fechaFin = fechaFin;
+        this.estado = "PENDIENTE";
     }
 
     // Getters y Setters
@@ -108,18 +106,32 @@ public class SolicitudProceso {
         this.fechaFin = fechaFin;
     }
 
+    public String getProcesoNombre() {
+        return procesoNombre;
+    }
+
+    public void setProcesoNombre(String procesoNombre) {
+        this.procesoNombre = procesoNombre;
+    }
+
+    public String getUsuarioNombre() {
+        return usuarioNombre;
+    }
+
+    public void setUsuarioNombre(String usuarioNombre) {
+        this.usuarioNombre = usuarioNombre;
+    }
+
     @Override
     public String toString() {
         return "SolicitudProceso{" +
                 "id=" + id +
                 ", procesoId=" + procesoId +
                 ", usuarioId=" + usuarioId +
-                ", parametros='" + parametros + '\'' +
                 ", prioridad='" + prioridad + '\'' +
                 ", estado='" + estado + '\'' +
                 ", fechaSolicitud=" + fechaSolicitud +
-                ", fechaInicio=" + fechaInicio +
-                ", fechaFin=" + fechaFin +
+                ", procesoNombre='" + procesoNombre + '\'' +
                 '}';
     }
 }

@@ -4,8 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 
 /**
- * Clase que representa la entidad CuentaCorriente en la base de datos.
- * Almacena información sobre las cuentas corrientes de los usuarios.
+ * Entidad que representa una cuenta corriente de usuario.
  */
 public class CuentaCorriente {
     private Integer id;
@@ -15,7 +14,6 @@ public class CuentaCorriente {
     private Timestamp fechaApertura;
     private Timestamp ultimaActualizacion;
 
-    // Constructores
     public CuentaCorriente() {
     }
 
@@ -29,7 +27,6 @@ public class CuentaCorriente {
         this.ultimaActualizacion = ultimaActualizacion;
     }
 
-    // Getters y Setters
     public Integer getId() {
         return id;
     }

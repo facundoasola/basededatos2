@@ -4,16 +4,25 @@
 -- Base de datos: MySQL 8
 -- ============================================
 
+-- Deshabilitar verificación de foreign keys temporalmente
+SET FOREIGN_KEY_CHECKS = 0;
+
 -- Eliminar tablas si existen (en orden inverso por dependencias)
 DROP TABLE IF EXISTS HistorialEjecucion;
 DROP TABLE IF EXISTS SolicitudProceso;
 DROP TABLE IF EXISTS Proceso;
 DROP TABLE IF EXISTS Pago;
+DROP TABLE IF EXISTS movimiento_cuenta;
+DROP TABLE IF EXISTS MovimientoCuenta;
 DROP TABLE IF EXISTS Factura;
+DROP TABLE IF EXISTS cuenta_corriente;
 DROP TABLE IF EXISTS CuentaCorriente;
 DROP TABLE IF EXISTS Sesion;
 DROP TABLE IF EXISTS Usuario;
 DROP TABLE IF EXISTS Rol;
+
+-- Rehabilitar verificación de foreign keys
+SET FOREIGN_KEY_CHECKS = 1;
 
 -- ============================================
 -- Crear tabla Rol
@@ -59,7 +68,7 @@ CREATE TABLE Sesion (
 -- ============================================
 -- Crear tabla CuentaCorriente
 -- ============================================
-CREATE TABLE CuentaCorriente (
+CREATE TABLE cuenta_corriente (
     id INT AUTO_INCREMENT PRIMARY KEY,
     usuario_id INT NOT NULL UNIQUE,
     saldo DECIMAL(10,2) DEFAULT 0.00,
@@ -85,6 +94,23 @@ CREATE TABLE Factura (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ============================================
+-- Crear tabla MovimientoCuenta
+-- ============================================
+CREATE TABLE movimiento_cuenta (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cuenta_corriente_id INT NOT NULL,
+    tipo ENUM('ACREDITACION', 'DEBITO', 'TRANSFERENCIA') NOT NULL,
+    monto DECIMAL(10,2) NOT NULL,
+    descripcion VARCHAR(255) NOT NULL,
+    fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    saldo_anterior DECIMAL(10,2),
+    saldo_nuevo DECIMAL(10,2),
+    factura_id INT NULL,
+    FOREIGN KEY (cuenta_corriente_id) REFERENCES cuenta_corriente(id),
+    FOREIGN KEY (factura_id) REFERENCES Factura(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================
 -- Crear tabla Pago
 -- ============================================
 CREATE TABLE Pago (
@@ -106,6 +132,7 @@ CREATE TABLE Proceso (
     nombre VARCHAR(100) NOT NULL UNIQUE,
     descripcion TEXT,
     tipo ENUM('BATCH', 'REAL_TIME', 'SCHEDULED') NOT NULL,
+    costo DECIMAL(10,2) DEFAULT 0.00 COMMENT 'Costo de ejecución del proceso (0 = gratis)',
     comando VARCHAR(255) NOT NULL,
     parametros_defecto TEXT,
     tiempo_estimado_minutos INT DEFAULT 0,
@@ -151,7 +178,7 @@ INSERT INTO Rol (nombre, descripcion) VALUES
 ('ADMIN', 'Administrador del sistema con acceso completo'),
 ('USUARIO', 'Usuario regular con permisos básicos'),
 ('OPERADOR', 'Operador de procesos y tareas'),
-('CLIENTE', 'Cliente con acceso limitado');
+('CLIENT', 'Cliente externo que paga por consultas');
 
 -- Insertar usuarios
 INSERT INTO Usuario (username, email, password_hash, nombre_completo, rol_id, activo) VALUES
@@ -159,7 +186,10 @@ INSERT INTO Usuario (username, email, password_hash, nombre_completo, rol_id, ac
 ('jperez', 'jperez@email.com', 'hash_jperez_456', 'Juan Pérez', 2, TRUE),
 ('mgarcia', 'mgarcia@email.com', 'hash_mgarcia_789', 'María García', 3, TRUE),
 ('lrodriguez', 'lrodriguez@email.com', 'hash_lrodriguez_012', 'Luis Rodríguez', 4, TRUE),
-('asanchez', 'asanchez@email.com', 'hash_asanchez_345', 'Ana Sánchez', 2, FALSE);
+('asanchez', 'asanchez@email.com', 'hash_asanchez_345', 'Ana Sánchez', 2, FALSE),
+('cliente_rico', 'rico@clientes.com', 'hash_cliente_rico_rico123', 'Cliente Rico Test', 4, TRUE),
+('cliente_credito', 'credito@clientes.com', 'hash_cliente_credito_credito123', 'Cliente Crédito Test', 4, TRUE),
+('cliente', 'cliente@clientes.com', 'hash_cliente_cliente123', 'Cliente Básico Test', 4, TRUE);
 
 -- Insertar sesiones
 INSERT INTO Sesion (usuario_id, token, ip_address, user_agent, fecha_expiracion, activa) VALUES
@@ -168,38 +198,55 @@ INSERT INTO Sesion (usuario_id, token, ip_address, user_agent, fecha_expiracion,
 (3, 'token_mgarcia_ghi789', '192.168.1.102', 'Firefox/119.0', DATE_ADD(NOW(), INTERVAL 6 HOUR), FALSE);
 
 -- Insertar cuentas corrientes
-INSERT INTO CuentaCorriente (usuario_id, saldo, limite_credito) VALUES
+-- jperez (USUARIO normal): saldo positivo, no se le cobra
+INSERT INTO cuenta_corriente (usuario_id, saldo, limite_credito) VALUES
 (2, 5000.00, 10000.00),
+-- mgarcia (OPERADOR): saldo positivo, no se le cobra
 (3, 2500.00, 5000.00),
-(4, -1500.00, 3000.00);
+-- lrodriguez (CLIENTE normal): saldo medio
+(4, 1000.00, 2000.00),
+-- CLIENTE 1: RICO - Saldo $15,000 (puede pagar cualquier consulta sin problema)
+(6, 15000.00, 20000.00),
+-- CLIENTE 2: CON CRÉDITO - Saldo $300, límite $5,000 (necesita usar crédito para consultas caras)
+(7, 300.00, 5000.00),
+-- CLIENTE 3: BÁSICO - Saldo $50, límite $100 (será rechazado en consultas >$150)
+(8, 50.00, 100.00);
 
 -- Insertar facturas
 INSERT INTO Factura (usuario_id, numero_factura, concepto, monto, fecha_vencimiento, estado) VALUES
 (2, 'FACT-2025-001', 'Servicio mensual de hosting', 1500.00, '2025-12-15', 'PENDIENTE'),
-(2, 'FACT-2025-002', 'Licencia de software anual', 5000.00, '2025-11-30', 'PAGADA'),
-(3, 'FACT-2025-003', 'Consultoría técnica', 3500.00, '2025-12-20', 'PENDIENTE'),
-(4, 'FACT-2025-004', 'Mantenimiento preventivo', 2000.00, '2025-11-10', 'VENCIDA'),
-(4, 'FACT-2025-005', 'Soporte técnico premium', 1800.00, '2025-12-05', 'PENDIENTE');
+(2, 'FACT-2025-002', 'Licencia de software anual', 5000.00, '2025-11-30', 'PAGADA');
 
 -- Insertar pagos
 INSERT INTO Pago (factura_id, monto, metodo_pago, comprobante, observaciones) VALUES
 (2, 5000.00, 'TRANSFERENCIA', 'COMP-001-2025', 'Pago completo por transferencia bancaria'),
-(1, 750.00, 'TARJETA', 'COMP-002-2025', 'Pago parcial con tarjeta de crédito'),
-(3, 1000.00, 'CUENTA_CORRIENTE', 'COMP-003-2025', 'Anticipo desde cuenta corriente');
+(1, 750.00, 'TARJETA', 'COMP-002-2025', 'Pago parcial con tarjeta de crédito');
 
 -- Insertar procesos
-INSERT INTO Proceso (nombre, descripcion, tipo, comando, parametros_defecto, tiempo_estimado_minutos, activo) VALUES
-('GenerarReporteMensual', 'Genera reporte consolidado mensual de todas las transacciones', 'BATCH', 'java -jar reportes.jar', '{"mes":"current","formato":"PDF"}', 30, TRUE),
-('ProcesarFacturas', 'Procesa y valida facturas pendientes', 'SCHEDULED', 'java -jar facturas.jar', '{"auto_approve":"false"}', 15, TRUE),
-('SincronizarDatos', 'Sincroniza datos entre bases de datos', 'REAL_TIME', 'java -jar sync.jar', '{"target":"all"}', 5, TRUE),
-('BackupDiario', 'Realiza backup completo de la base de datos', 'SCHEDULED', 'mysqldump poliglota', '{"compress":"true"}', 45, TRUE);
+-- Procesos GRATUITOS (para todos los usuarios)
+INSERT INTO Proceso (nombre, descripcion, tipo, costo, comando, parametros_defecto, tiempo_estimado_minutos, activo) VALUES
+('VerEstadisticasSensores', 'Consulta estadísticas básicas de sensores', 'REAL_TIME', 0.00, 'consulta_basica', '{}', 2, TRUE),
+('ConsultarCacheRedis', 'Consulta datos en caché Redis', 'REAL_TIME', 0.00, 'redis_query', '{}', 1, TRUE),
+('VerAlertasMongoDB', 'Visualiza alertas registradas en MongoDB', 'REAL_TIME', 0.00, 'mongo_alerts', '{}', 2, TRUE),
 
--- Insertar solicitudes de proceso
+-- Procesos PAGOS (solo para clientes CLIENT con cobro automático)
+('InformeMaxMinSensores', 'Genera informe de máximos y mínimos por sensor', 'BATCH', 500.00, 'report_maxmin', '{}', 10, TRUE),
+('ConsultaRangoFechas', 'Consulta avanzada por rango de fechas', 'BATCH', 750.00, 'query_daterange', '{}', 15, TRUE),
+('ReporteMensualizado', 'Reporte agregado por mes con análisis estadístico', 'BATCH', 1200.00, 'report_monthly', '{}', 30, TRUE),
+('ReporteAnualizado', 'Reporte agregado anual con tendencias', 'BATCH', 1500.00, 'report_yearly', '{}', 45, TRUE),
+('EstadisticasPaisZona', 'Estadísticas avanzadas por país y zona geográfica', 'BATCH', 1000.00, 'stats_geo', '{}', 20, TRUE),
+
+-- Procesos ADMINISTRATIVOS (ejemplos adicionales)
+('BackupDiario', 'Realiza backup completo de la base de datos', 'SCHEDULED', 0.00, 'mysqldump poliglota', '{"compress":"true"}', 45, TRUE),
+('SincronizarDatos', 'Sincroniza datos entre bases de datos', 'REAL_TIME', 0.00, 'java -jar sync.jar', '{"target":"all"}', 5, TRUE);
+
+-- Insertar solicitudes de proceso de ejemplo
 INSERT INTO SolicitudProceso (proceso_id, usuario_id, parametros, prioridad, estado, fecha_inicio, fecha_fin) VALUES
-(1, 1, '{"mes":"11","año":"2025"}', 'ALTA', 'COMPLETADO', DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_SUB(NOW(), INTERVAL 1 HOUR)),
-(2, 3, '{"fecha":"2025-11-09"}', 'NORMAL', 'EN_PROCESO', DATE_SUB(NOW(), INTERVAL 30 MINUTE), NULL),
-(3, 1, '{"target":"mongodb"}', 'CRITICA', 'COMPLETADO', DATE_SUB(NOW(), INTERVAL 5 HOUR), DATE_SUB(NOW(), INTERVAL 4 HOUR)),
-(4, 1, '{"compress":"true","destination":"/backup"}', 'ALTA', 'PENDIENTE', NULL, NULL);
+-- Consultas gratuitas de usuarios internos
+(1, 2, '{}', 'NORMAL', 'COMPLETADO', DATE_SUB(NOW(), INTERVAL 3 HOUR), DATE_SUB(NOW(), INTERVAL 3 HOUR)),
+(2, 3, '{}', 'NORMAL', 'COMPLETADO', DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_SUB(NOW(), INTERVAL 2 HOUR)),
+-- Proceso administrativo
+(9, 1, '{"compress":"true","destination":"/backup"}', 'ALTA', 'COMPLETADO', DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 1 DAY));
 
 -- Insertar historial de ejecución
 INSERT INTO HistorialEjecucion (solicitud_id, mensaje, tipo_log) VALUES
@@ -260,7 +307,7 @@ SELECT
         WHEN cc.saldo = 0 THEN 'NEUTRAL'
         ELSE 'ACREEDOR'
     END AS estado_cuenta
-FROM CuentaCorriente cc
+FROM cuenta_corriente cc
 INNER JOIN Usuario u ON cc.usuario_id = u.id
 ORDER BY cc.saldo DESC;
 

@@ -156,6 +156,78 @@ public class SensorDataDAO {
     }
 
     /**
+     * Busca sensores por ciudad.
+     */
+    public List<SensorData> findByCiudad(String ciudad) {
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(eq("ubicacion.ciudad", ciudad))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
+     * Busca sensores por país.
+     */
+    public List<SensorData> findByPais(String pais) {
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(eq("ubicacion.pais", pais))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
+     * Busca sensores por ciudad en un rango de fechas.
+     * @param ciudad Ciudad a buscar
+     * @param fechaInicio Fecha inicial del rango (inclusive)
+     * @param fechaFin Fecha final del rango (inclusive)
+     * @return Lista de lecturas de sensores en el rango especificado
+     */
+    public List<SensorData> findByCiudadYRangoFechas(String ciudad, Date fechaInicio, Date fechaFin) {
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(and(
+            eq("ubicacion.ciudad", ciudad),
+            gte("fechaHora", fechaInicio),
+            lte("fechaHora", fechaFin)
+        ))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
+     * Busca sensores por país en un rango de fechas.
+     */
+    public List<SensorData> findByPaisYRangoFechas(String pais, Date fechaInicio, Date fechaFin) {
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(and(
+            eq("ubicacion.pais", pais),
+            gte("fechaHora", fechaInicio),
+            lte("fechaHora", fechaFin)
+        ))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
+     * Busca sensores por zona (múltiples ciudades) en un rango de fechas.
+     * @param ciudades Lista de ciudades que componen la zona
+     */
+    public List<SensorData> findByZonaYRangoFechas(List<String> ciudades, Date fechaInicio, Date fechaFin) {
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(and(
+            in("ubicacion.ciudad", ciudades),
+            gte("fechaHora", fechaInicio),
+            lte("fechaHora", fechaFin)
+        ))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
      * Calcula el promedio de temperatura agrupado por ciudad.
      * Retorna un mapa Ciudad -> Promedio Temperatura.
      */
@@ -283,5 +355,320 @@ public class SensorDataDAO {
         }
 
         return sd;
+    }
+
+    // ========== Métodos para informes Max/Min ==========
+
+    /**
+     * Obtiene el máximo y mínimo de temperatura agrupado por ciudad.
+     * @return Map con ciudad como clave y array [maxTemp, minTemp]
+     */
+    public Map<String, Double[]> getMaxMinTemperaturaPorCiudad() {
+        Map<String, Double[]> resultado = new HashMap<>();
+        
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", "$ubicacion.ciudad")
+                .append("maxTemp", new Document("$max", "$valores.temperatura"))
+                .append("minTemp", new Document("$min", "$valores.temperatura")))
+        );
+        
+        collection.aggregate(pipeline).forEach(doc -> {
+            String ciudad = doc.getString("_id");
+            Double maxTemp = doc.getDouble("maxTemp");
+            Double minTemp = doc.getDouble("minTemp");
+            resultado.put(ciudad, new Double[]{maxTemp, minTemp});
+        });
+        
+        return resultado;
+    }
+
+    /**
+     * Obtiene el máximo y mínimo de humedad agrupado por ciudad.
+     * @return Map con ciudad como clave y array [maxHumedad, minHumedad]
+     */
+    public Map<String, Double[]> getMaxMinHumedadPorCiudad() {
+        Map<String, Double[]> resultado = new HashMap<>();
+        
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", "$ubicacion.ciudad")
+                .append("maxHumedad", new Document("$max", "$valores.humedad"))
+                .append("minHumedad", new Document("$min", "$valores.humedad")))
+        );
+        
+        collection.aggregate(pipeline).forEach(doc -> {
+            String ciudad = doc.getString("_id");
+            Double maxHum = doc.getDouble("maxHumedad");
+            Double minHum = doc.getDouble("minHumedad");
+            resultado.put(ciudad, new Double[]{maxHum, minHum});
+        });
+        
+        return resultado;
+    }
+
+    /**
+     * Obtiene datos combinados de temperatura y humedad (max/min) por ciudad.
+     * @return Map con ciudad como clave y array [maxTemp, minTemp, maxHum, minHum]
+     */
+    public Map<String, Double[]> getMaxMinCombinado() {
+        Map<String, Double[]> resultado = new HashMap<>();
+        
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", "$ubicacion.ciudad")
+                .append("maxTemp", new Document("$max", "$valores.temperatura"))
+                .append("minTemp", new Document("$min", "$valores.temperatura"))
+                .append("maxHumedad", new Document("$max", "$valores.humedad"))
+                .append("minHumedad", new Document("$min", "$valores.humedad")))
+        );
+        
+        collection.aggregate(pipeline).forEach(doc -> {
+            String ciudad = doc.getString("_id");
+            resultado.put(ciudad, new Double[]{
+                doc.getDouble("maxTemp"),
+                doc.getDouble("minTemp"),
+                doc.getDouble("maxHumedad"),
+                doc.getDouble("minHumedad")
+            });
+        });
+        
+        return resultado;
+    }
+    
+    /**
+     * Obtiene datos detallados de valores extremos por ciudad incluyendo país y fechas.
+     * @return Map con ciudad como clave y ValorExtremo con toda la información
+     */
+    public Map<String, ValorExtremo> getMaxMinCombinadoDetallado() {
+        Map<String, ValorExtremo> resultado = new HashMap<>();
+        
+        // Obtener todos los documentos
+        List<SensorData> allData = findAll();
+        
+        // Agrupar por ciudad
+        Map<String, List<SensorData>> porCiudad = new HashMap<>();
+        for (SensorData sd : allData) {
+            String ciudad = sd.getUbicacion().getCiudad();
+            porCiudad.putIfAbsent(ciudad, new ArrayList<>());
+            porCiudad.get(ciudad).add(sd);
+        }
+        
+        // Calcular extremos para cada ciudad
+        for (Map.Entry<String, List<SensorData>> entry : porCiudad.entrySet()) {
+            String ciudad = entry.getKey();
+            List<SensorData> datos = entry.getValue();
+            
+            ValorExtremo ve = new ValorExtremo();
+            ve.setCiudad(ciudad);
+            
+            // Obtener país de cualquier registro de esta ciudad
+            if (!datos.isEmpty()) {
+                ve.setPais(datos.get(0).getUbicacion().getPais());
+            }
+            
+            // Inicializar valores extremos
+            double maxTemp = Double.NEGATIVE_INFINITY;
+            double minTemp = Double.POSITIVE_INFINITY;
+            double maxHum = Double.NEGATIVE_INFINITY;
+            double minHum = Double.POSITIVE_INFINITY;
+            
+            SensorData sdMaxTemp = null;
+            SensorData sdMinTemp = null;
+            SensorData sdMaxHum = null;
+            SensorData sdMinHum = null;
+            
+            // Buscar extremos
+            for (SensorData sd : datos) {
+                double temp = sd.getValores().getTemperatura();
+                double hum = sd.getValores().getHumedad();
+                
+                if (temp > maxTemp) {
+                    maxTemp = temp;
+                    sdMaxTemp = sd;
+                }
+                if (temp < minTemp) {
+                    minTemp = temp;
+                    sdMinTemp = sd;
+                }
+                if (hum > maxHum) {
+                    maxHum = hum;
+                    sdMaxHum = sd;
+                }
+                if (hum < minHum) {
+                    minHum = hum;
+                    sdMinHum = sd;
+                }
+            }
+            
+            // Asignar valores
+            ve.setMaxTemp(maxTemp);
+            ve.setMinTemp(minTemp);
+            ve.setMaxHumedad(maxHum);
+            ve.setMinHumedad(minHum);
+            
+            // Asignar información de las mediciones extremas
+            if (sdMaxTemp != null) {
+                ve.setSensorIdMaxTemp(sdMaxTemp.getSensorId());
+                ve.setFechaMaxTemp(sdMaxTemp.getFechaHora());
+            }
+            if (sdMinTemp != null) {
+                ve.setSensorIdMinTemp(sdMinTemp.getSensorId());
+                ve.setFechaMinTemp(sdMinTemp.getFechaHora());
+            }
+            if (sdMaxHum != null) {
+                ve.setSensorIdMaxHum(sdMaxHum.getSensorId());
+                ve.setFechaMaxHum(sdMaxHum.getFechaHora());
+            }
+            if (sdMinHum != null) {
+                ve.setSensorIdMinHum(sdMinHum.getSensorId());
+                ve.setFechaMinHum(sdMinHum.getFechaHora());
+            }
+            
+            resultado.put(ciudad, ve);
+        }
+        
+        return resultado;
+    }
+
+    // ========== Métodos para reportes periódicos ==========
+
+    /**
+     * Calcula estadísticas mensuales (temperatura y humedad promedio) por ciudad.
+     * Agrupa por ciudad, año y mes.
+     * @return Lista de documentos con estadísticas mensuales
+     */
+    public List<Document> getEstadisticasMensualesPorCiudad() {
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", new Document()
+                .append("ciudad", "$ubicacion.ciudad")
+                .append("pais", "$ubicacion.pais")
+                .append("anio", new Document("$year", "$fechaHora"))
+                .append("mes", new Document("$month", "$fechaHora")))
+                .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+                .append("tempMax", new Document("$max", "$valores.temperatura"))
+                .append("tempMin", new Document("$min", "$valores.temperatura"))
+                .append("humPromedio", new Document("$avg", "$valores.humedad"))
+                .append("humMax", new Document("$max", "$valores.humedad"))
+                .append("humMin", new Document("$min", "$valores.humedad"))
+                .append("cantidadLecturas", new Document("$sum", 1))),
+            new Document("$sort", new Document("_id.anio", -1)
+                .append("_id.mes", -1)
+                .append("_id.ciudad", 1))
+        );
+        
+        List<Document> result = new ArrayList<>();
+        collection.aggregate(pipeline).forEach(result::add);
+        return result;
+    }
+
+    /**
+     * Calcula estadísticas anuales (temperatura y humedad promedio) por ciudad.
+     * Agrupa por ciudad y año.
+     */
+    public List<Document> getEstadisticasAnualesPorCiudad() {
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", new Document()
+                .append("ciudad", "$ubicacion.ciudad")
+                .append("pais", "$ubicacion.pais")
+                .append("anio", new Document("$year", "$fechaHora")))
+                .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+                .append("tempMax", new Document("$max", "$valores.temperatura"))
+                .append("tempMin", new Document("$min", "$valores.temperatura"))
+                .append("humPromedio", new Document("$avg", "$valores.humedad"))
+                .append("humMax", new Document("$max", "$valores.humedad"))
+                .append("humMin", new Document("$min", "$valores.humedad"))
+                .append("cantidadLecturas", new Document("$sum", 1))),
+            new Document("$sort", new Document("_id.anio", -1)
+                .append("_id.ciudad", 1))
+        );
+        
+        List<Document> result = new ArrayList<>();
+        collection.aggregate(pipeline).forEach(result::add);
+        return result;
+    }
+
+    /**
+     * Calcula estadísticas por país (todos los sensores de un país).
+     * @param pais País a consultar
+     * @param fechaInicio Fecha inicial (null para incluir todas)
+     * @param fechaFin Fecha final (null para incluir todas)
+     */
+    public Document getEstadisticasPorPais(String pais, Date fechaInicio, Date fechaFin) {
+        List<Document> pipeline = new ArrayList<>();
+        
+        // Filtro por país y rango de fechas
+        Document matchStage = new Document("ubicacion.pais", pais);
+        if (fechaInicio != null && fechaFin != null) {
+            matchStage.append("fechaHora", new Document("$gte", fechaInicio).append("$lte", fechaFin));
+        }
+        pipeline.add(new Document("$match", matchStage));
+        
+        // Agregación de estadísticas
+        pipeline.add(new Document("$group", new Document("_id", "$ubicacion.pais")
+            .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+            .append("tempMax", new Document("$max", "$valores.temperatura"))
+            .append("tempMin", new Document("$min", "$valores.temperatura"))
+            .append("humPromedio", new Document("$avg", "$valores.humedad"))
+            .append("humMax", new Document("$max", "$valores.humedad"))
+            .append("humMin", new Document("$min", "$valores.humedad"))
+            .append("cantidadLecturas", new Document("$sum", 1))
+            .append("sensoresActivos", new Document("$addToSet", "$sensorId"))));
+        
+        Document result = collection.aggregate(pipeline).first();
+        return result;
+    }
+
+    /**
+     * Calcula estadísticas por zona (múltiples ciudades).
+     */
+    public Document getEstadisticasPorZona(List<String> ciudades, Date fechaInicio, Date fechaFin) {
+        List<Document> pipeline = new ArrayList<>();
+        
+        // Filtro por ciudades y rango de fechas
+        Document matchStage = new Document("ubicacion.ciudad", new Document("$in", ciudades));
+        if (fechaInicio != null && fechaFin != null) {
+            matchStage.append("fechaHora", new Document("$gte", fechaInicio).append("$lte", fechaFin));
+        }
+        pipeline.add(new Document("$match", matchStage));
+        
+        // Agregación
+        pipeline.add(new Document("$group", new Document("_id", "zona")
+            .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+            .append("tempMax", new Document("$max", "$valores.temperatura"))
+            .append("tempMin", new Document("$min", "$valores.temperatura"))
+            .append("humPromedio", new Document("$avg", "$valores.humedad"))
+            .append("humMax", new Document("$max", "$valores.humedad"))
+            .append("humMin", new Document("$min", "$valores.humedad"))
+            .append("cantidadLecturas", new Document("$sum", 1))
+            .append("ciudadesIncluidas", new Document("$addToSet", "$ubicacion.ciudad"))
+            .append("sensoresActivos", new Document("$addToSet", "$sensorId"))));
+        
+        Document result = collection.aggregate(pipeline).first();
+        return result;
+    }
+
+    /**
+     * Obtiene top N ciudades por temperatura promedio en un rango de fechas.
+     */
+    public List<Document> getTopCiudadesPorTemperatura(int topN, Date fechaInicio, Date fechaFin) {
+        List<Document> pipeline = new ArrayList<>();
+        
+        // Filtro de fechas
+        if (fechaInicio != null && fechaFin != null) {
+            pipeline.add(new Document("$match", 
+                new Document("fechaHora", new Document("$gte", fechaInicio).append("$lte", fechaFin))));
+        }
+        
+        // Agregación por ciudad
+        pipeline.add(new Document("$group", new Document("_id", "$ubicacion.ciudad")
+            .append("pais", new Document("$first", "$ubicacion.pais"))
+            .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+            .append("cantidadLecturas", new Document("$sum", 1))));
+        
+        // Ordenar descendente y limitar
+        pipeline.add(new Document("$sort", new Document("tempPromedio", -1)));
+        pipeline.add(new Document("$limit", topN));
+        
+        List<Document> result = new ArrayList<>();
+        collection.aggregate(pipeline).forEach(result::add);
+        return result;
     }
 }
