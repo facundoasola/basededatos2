@@ -560,6 +560,69 @@ public class SensorDataDAO {
     }
 
     /**
+     * Calcula estadísticas mensuales para una ciudad específica.
+     * Agrupa por año y mes.
+     * @param ciudad Ciudad a filtrar
+     * @return Lista de documentos con estadísticas mensuales de la ciudad
+     */
+    public List<Document> getEstadisticasMensualesPorCiudad(String ciudad) {
+        List<Document> pipeline = Arrays.asList(
+            new Document("$match", new Document("ubicacion.ciudad", ciudad)),
+            new Document("$group", new Document("_id", new Document()
+                .append("ciudad", "$ubicacion.ciudad")
+                .append("pais", "$ubicacion.pais")
+                .append("anio", new Document("$year", "$fechaHora"))
+                .append("mes", new Document("$month", "$fechaHora")))
+                .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+                .append("tempMax", new Document("$max", "$valores.temperatura"))
+                .append("tempMin", new Document("$min", "$valores.temperatura"))
+                .append("humPromedio", new Document("$avg", "$valores.humedad"))
+                .append("humMax", new Document("$max", "$valores.humedad"))
+                .append("humMin", new Document("$min", "$valores.humedad"))
+                .append("cantidadLecturas", new Document("$sum", 1))),
+            new Document("$sort", new Document("_id.anio", -1)
+                .append("_id.mes", -1))
+        );
+        
+        List<Document> result = new ArrayList<>();
+        collection.aggregate(pipeline).forEach(result::add);
+        return result;
+    }
+
+    /**
+     * Obtiene todas las mediciones de una ciudad en un mes y año específicos.
+     * @param ciudad Ciudad a filtrar
+     * @param mes Mes (1-12)
+     * @param anio Año
+     * @return Lista de mediciones del mes especificado
+     */
+    public List<SensorData> findByCiudadMesAnio(String ciudad, int mes, int anio) {
+        // Crear rango de fechas para el mes específico
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(anio, mes - 1, 1, 0, 0, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        Date fechaInicio = cal.getTime();
+        
+        cal.set(java.util.Calendar.DAY_OF_MONTH, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH));
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 23);
+        cal.set(java.util.Calendar.MINUTE, 59);
+        cal.set(java.util.Calendar.SECOND, 59);
+        Date fechaFin = cal.getTime();
+        
+        List<SensorData> result = new ArrayList<>();
+        for (Document doc : collection.find(
+                and(
+                    eq("ubicacion.ciudad", ciudad),
+                    gte("fechaHora", fechaInicio),
+                    lte("fechaHora", fechaFin)
+                )
+            ).sort(new Document("fechaHora", 1))) {
+            result.add(documentToSensorData(doc));
+        }
+        return result;
+    }
+
+    /**
      * Calcula estadísticas anuales (temperatura y humedad promedio) por ciudad.
      * Agrupa por ciudad y año.
      */
@@ -578,6 +641,63 @@ public class SensorDataDAO {
                 .append("cantidadLecturas", new Document("$sum", 1))),
             new Document("$sort", new Document("_id.anio", -1)
                 .append("_id.ciudad", 1))
+        );
+        
+        List<Document> result = new ArrayList<>();
+        collection.aggregate(pipeline).forEach(result::add);
+        return result;
+    }
+
+    /**
+     * Obtiene todas las mediciones de una ciudad en un año específico.
+     * @param ciudad - Nombre de la ciudad a filtrar
+     * @param anio - Año para el cual se requieren las mediciones
+     * @return Lista de todas las mediciones del año especificado
+     */
+    public List<SensorData> findByCiudadAnio(String ciudad, int anio) {
+        // Crear rango de fechas para el año completo
+        Calendar cal = Calendar.getInstance();
+        cal.set(anio, Calendar.JANUARY, 1, 0, 0, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        Date fechaInicio = cal.getTime();
+        
+        cal.set(anio, Calendar.DECEMBER, 31, 23, 59, 59);
+        cal.set(Calendar.MILLISECOND, 999);
+        Date fechaFin = cal.getTime();
+        
+        // Filtrar por ciudad y rango de fechas
+        Document filter = new Document("ubicacion.ciudad", ciudad)
+            .append("fechaHora", new Document("$gte", fechaInicio).append("$lte", fechaFin));
+        
+        List<SensorData> result = new ArrayList<>();
+        collection.find(filter)
+                  .sort(new Document("fechaHora", 1))
+                  .forEach(doc -> result.add(documentToSensorData(doc)));
+        
+        return result;
+    }
+
+    /**
+     * Calcula estadísticas anuales para una ciudad específica.
+     * Agrupa por año.
+     * @param ciudad Ciudad a filtrar
+     * @return Lista de documentos con estadísticas anuales de la ciudad
+     */
+    public List<Document> getEstadisticasAnualesPorCiudad(String ciudad) {
+        List<Document> pipeline = Arrays.asList(
+            new Document("$match", new Document("ubicacion.ciudad", ciudad)),
+            new Document("$group", new Document("_id", new Document()
+                .append("ciudad", "$ubicacion.ciudad")
+                .append("pais", "$ubicacion.pais")
+                .append("anio", new Document("$year", "$fechaHora")))
+                .append("tempPromedio", new Document("$avg", "$valores.temperatura"))
+                .append("tempMax", new Document("$max", "$valores.temperatura"))
+                .append("tempMin", new Document("$min", "$valores.temperatura"))
+                .append("humPromedio", new Document("$avg", "$valores.humedad"))
+                .append("humMax", new Document("$max", "$valores.humedad"))
+                .append("humMin", new Document("$min", "$valores.humedad"))
+                .append("cantidadLecturas", new Document("$sum", 1))),
+            new Document("$sort", new Document("_id.anio", -1))
         );
         
         List<Document> result = new ArrayList<>();
@@ -670,5 +790,25 @@ public class SensorDataDAO {
         List<Document> result = new ArrayList<>();
         collection.aggregate(pipeline).forEach(result::add);
         return result;
+    }
+
+    /**
+     * Obtiene la lista de ciudades únicas disponibles en la colección.
+     * @return Lista de nombres de ciudades
+     */
+    public List<String> getCiudadesDisponibles() {
+        List<Document> pipeline = Arrays.asList(
+            new Document("$group", new Document("_id", "$ubicacion.ciudad")),
+            new Document("$sort", new Document("_id", 1))
+        );
+        
+        List<String> ciudades = new ArrayList<>();
+        for (Document doc : collection.aggregate(pipeline)) {
+            String ciudad = doc.getString("_id");
+            if (ciudad != null && !ciudad.isEmpty()) {
+                ciudades.add(ciudad);
+            }
+        }
+        return ciudades;
     }
 }

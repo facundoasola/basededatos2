@@ -337,4 +337,60 @@ public class FacturaDAO {
         
         return null;
     }
+    
+    /**
+     * Obtiene todas las facturas de un usuario específico.
+     */
+    public List<Factura> findByUsuarioId(int usuarioId) {
+        List<Factura> facturas = new ArrayList<>();
+        String sql = "SELECT * FROM Factura WHERE usuario_id = ? ORDER BY fecha_emision DESC";
+
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setInt(1, usuarioId);
+            
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    Factura factura = new Factura();
+                    factura.setId(rs.getInt("id"));
+                    factura.setUsuarioId(rs.getInt("usuario_id"));
+                    factura.setNumeroFactura(rs.getString("numero_factura"));
+                    factura.setConcepto(rs.getString("concepto"));
+                    factura.setMonto(rs.getBigDecimal("monto"));
+                    factura.setFechaEmision(rs.getTimestamp("fecha_emision"));
+                    factura.setFechaVencimiento(rs.getDate("fecha_vencimiento"));
+                    factura.setEstado(rs.getString("estado"));
+                    facturas.add(factura);
+                }
+            }
+
+        } catch (SQLException e) {
+            System.err.println("Error al obtener facturas del usuario: " + e.getMessage());
+            e.printStackTrace();
+        }
+
+        return facturas;
+    }
+    
+    /**
+     * Marca todas las facturas pendientes de un usuario como PAGADAS.
+     * @return número de facturas actualizadas
+     */
+    public int marcarFacturasPendientesComoPagadas(int usuarioId) {
+        String sql = "UPDATE Factura SET estado = 'PAGADA' WHERE usuario_id = ? AND estado = 'PENDIENTE'";
+        
+        try (Connection conn = SQLConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setInt(1, usuarioId);
+            return pstmt.executeUpdate();
+            
+        } catch (SQLException e) {
+            System.err.println("Error al marcar facturas como pagadas: " + e.getMessage());
+            e.printStackTrace();
+        }
+        
+        return 0;
+    }
 }

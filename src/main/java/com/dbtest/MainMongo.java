@@ -173,30 +173,83 @@ public class MainMongo {
     }
 
     private static void consultasMessage() {
-        System.out.println("\n┌──────────────────────────────────────────────┐");
-        System.out.println("│       CONSULTAS: Message                     │");
-        System.out.println("└──────────────────────────────────────────────┘");
+        System.out.println("\n┌──────────────────────────────────────────────────────────────────┐");
+        System.out.println("│       CONSULTAS: Message (Filtrado por Usuario)                 │");
+        System.out.println("└──────────────────────────────────────────────────────────────────┘");
 
         MessageDAO messageDAO = new MessageDAO();
 
-        // Consulta 1: Todos los mensajes
-        System.out.println("\n[Consulta 1] Todos los mensajes:");
-        messageDAO.printAll();
-
-        // Consulta 2: Mensajes privados
-        System.out.println("\n[Consulta 2] Mensajes privados:");
-        List<Message> privados = messageDAO.findByTipo("privado");
-        System.out.println("Total: " + privados.size() + " mensajes privados.");
-        for (Message msg : privados) {
-            System.out.println("  → De: " + msg.getRemitenteId() + " Para: " + msg.getDestinatarioId());
+        // Consulta 1: Mensajes del usuario "jperez"
+        String usuarioEjemplo = "jperez";
+        System.out.println("\n[Consulta 1] Mensajes del usuario '" + usuarioEjemplo + "':");
+        System.out.println("(Solo mensajes donde jperez es remitente, destinatario o participa en grupo)");
+        List<Message> mensajesUsuario = messageDAO.findMensajesDelUsuario(usuarioEjemplo);
+        System.out.println("Total: " + mensajesUsuario.size() + " mensajes");
+        for (Message msg : mensajesUsuario) {
+            if ("privado".equals(msg.getTipo())) {
+                System.out.println("  [PRIVADO] De: " + msg.getRemitenteId() + 
+                                 " → Para: " + msg.getDestinatarioId() + 
+                                 " | " + msg.getContenido());
+            } else {
+                System.out.println("  [GRUPO: " + msg.getNombreGrupo() + "] De: " + 
+                                 msg.getRemitenteId() + " | " + msg.getContenido());
+            }
         }
 
-        // Consulta 3: Mensajes grupales
-        System.out.println("\n[Consulta 3] Mensajes grupales:");
-        List<Message> grupales = messageDAO.findByTipo("grupal");
-        System.out.println("Total: " + grupales.size() + " mensajes grupales.");
-        for (Message msg : grupales) {
-            System.out.println("  → De: " + msg.getRemitenteId() + " - " + msg.getContenido());
+        // Consulta 2: Conversación privada entre dos usuarios
+        System.out.println("\n[Consulta 2] Conversación privada entre 'admin' y 'jperez':");
+        List<Message> conversacion = messageDAO.findConversacionPrivada("admin", "jperez");
+        System.out.println("Total: " + conversacion.size() + " mensajes intercambiados");
+        for (Message msg : conversacion) {
+            System.out.println("  " + msg.getRemitenteId() + " → " + 
+                             msg.getDestinatarioId() + ": " + msg.getContenido());
         }
+
+        // Consulta 3: Grupos donde participa un usuario
+        System.out.println("\n[Consulta 3] Grupos donde participa 'jperez':");
+        List<String> grupos = messageDAO.findNombresGruposDelUsuario("jperez");
+        System.out.println("Participa en " + grupos.size() + " grupos:");
+        for (String grupo : grupos) {
+            System.out.println("  ✓ " + grupo);
+        }
+
+        // Consulta 4: Mensajes de un grupo específico
+        String grupoEjemplo = "Administración";
+        System.out.println("\n[Consulta 4] Mensajes del grupo '" + grupoEjemplo + "':");
+        List<Message> mensajesGrupo = messageDAO.findMensajesGrupo(grupoEjemplo);
+        System.out.println("Total: " + mensajesGrupo.size() + " mensajes en el grupo");
+        for (Message msg : mensajesGrupo) {
+            System.out.println("  [" + msg.getRemitenteId() + "]: " + msg.getContenido());
+            System.out.println("    Participantes: " + msg.getParticipantesGrupo());
+        }
+
+        // Consulta 5: Demostración de privacidad - usuario "lrodriguez"
+        String usuario2 = "lrodriguez";
+        System.out.println("\n[Consulta 5] Mensajes visibles para '" + usuario2 + "':");
+        List<Message> mensajesLRodriguez = messageDAO.findMensajesDelUsuario(usuario2);
+        System.out.println("Total: " + mensajesLRodriguez.size() + " mensajes (privados + grupos)");
+        for (Message msg : mensajesLRodriguez) {
+            if ("privado".equals(msg.getTipo())) {
+                System.out.println("  [PRIVADO] " + msg.getRemitenteId() + 
+                                 " ↔ " + msg.getDestinatarioId());
+            } else {
+                System.out.println("  [GRUPO: " + msg.getNombreGrupo() + "] " + 
+                                 msg.getContenido().substring(0, Math.min(50, msg.getContenido().length())) + "...");
+            }
+        }
+
+        // Consulta 6: Crear nuevo mensaje de grupo
+        System.out.println("\n[Consulta 6] Enviando nuevo mensaje al grupo 'Equipo Técnico'...");
+        messageDAO.enviarMensajeGrupo(
+            "mgarcia", 
+            "Equipo Técnico", 
+            java.util.Arrays.asList("jperez", "mgarcia", "lrodriguez"),
+            "He terminado las pruebas de la nueva versión. Todo funcionando correctamente."
+        );
+        System.out.println("  ✓ Mensaje enviado exitosamente");
+        
+        // Verificar que se agregó
+        List<Message> mensajesActualizados = messageDAO.findMensajesGrupo("Equipo Técnico");
+        System.out.println("  ✓ El grupo 'Equipo Técnico' ahora tiene " + mensajesActualizados.size() + " mensajes");
     }
 }

@@ -19,6 +19,7 @@ public class Message {
     private String contenido;
     private Date fechaEnvio;
     private List<String> participantesGrupo; // IDs de usuarios en grupo (para tipo=grupal)
+    private String nombreGrupo; // Nombre descriptivo del grupo (para tipo=grupal)
 
     // Constructores
     public Message() {
@@ -101,6 +102,14 @@ public class Message {
         this.participantesGrupo = participantesGrupo;
     }
 
+    public String getNombreGrupo() {
+        return nombreGrupo;
+    }
+
+    public void setNombreGrupo(String nombreGrupo) {
+        this.nombreGrupo = nombreGrupo;
+    }
+
     @Override
     public String toString() {
         return "Message{" +
@@ -111,6 +120,7 @@ public class Message {
                 ", contenido='" + contenido + '\'' +
                 ", fechaEnvio=" + fechaEnvio +
                 ", participantesGrupo=" + participantesGrupo +
+                ", nombreGrupo='" + nombreGrupo + '\'' +
                 '}';
     }
 }

@@ -58,31 +58,48 @@ public class MessageDAO {
         messageList.add(createMessage("USR-102", "USR-101", "privado",
             "Sí, ya lo revisé. La temperatura está muy alta en Madrid.", new Date()));
 
-        // Mensaje 3: Grupal - Grupo Admin/Operadores (admin, jperez, mgarcia)
+        // Mensaje 3: Grupal - Grupo Admin/Operadores
         Message msg3 = createMessage("admin", null, "grupal",
             "Recordatorio: Mañana tenemos mantenimiento programado de sensores.", new Date());
         msg3.setParticipantesGrupo(java.util.Arrays.asList("admin", "jperez", "mgarcia"));
+        msg3.setNombreGrupo("Administración");
         messageList.add(msg3);
 
         // Mensaje 4: Privado de admin a jperez
         messageList.add(createMessage("admin", "jperez", "privado",
             "Necesito acceso al proceso PROC-004 para revisar el error.", new Date()));
 
-        // Mensaje 5: Grupal - Grupo Técnico (jperez, mgarcia, lrodriguez)
+        // Mensaje 5: Grupal - Grupo Técnico
         Message msg5 = createMessage("jperez", null, "grupal",
             "Nueva versión del sistema disponible. Por favor actualicen sus clientes.", new Date());
         msg5.setParticipantesGrupo(java.util.Arrays.asList("jperez", "mgarcia", "lrodriguez"));
+        msg5.setNombreGrupo("Equipo Técnico");
         messageList.add(msg5);
 
         // Mensaje 6: Privado de mgarcia a jperez
         messageList.add(createMessage("mgarcia", "jperez", "privado",
             "El reporte mensual ya está listo. Te lo envío por correo.", new Date()));
         
-        // Mensaje 7: Grupal - Todos los usuarios (admin, jperez, mgarcia, lrodriguez)
+        // Mensaje 7: Grupal - Todos los usuarios
         Message msg7 = createMessage("admin", null, "grupal",
             "Reunión general este viernes a las 15:00. Es obligatoria.", new Date());
         msg7.setParticipantesGrupo(java.util.Arrays.asList("admin", "jperez", "mgarcia", "lrodriguez"));
+        msg7.setNombreGrupo("General");
         messageList.add(msg7);
+
+        // Mensaje 8: Segundo mensaje en grupo Administración
+        Message msg8 = createMessage("jperez", null, "grupal",
+            "Entendido, prepararé el checklist de mantenimiento.", new Date());
+        msg8.setParticipantesGrupo(java.util.Arrays.asList("admin", "jperez", "mgarcia"));
+        msg8.setNombreGrupo("Administración");
+        messageList.add(msg8);
+
+        // Mensaje 9: Tercer mensaje en grupo Equipo Técnico
+        Message msg9 = createMessage("lrodriguez", null, "grupal",
+            "Perfecto, actualizaré mi entorno ahora mismo.", new Date());
+        msg9.setParticipantesGrupo(java.util.Arrays.asList("jperez", "mgarcia", "lrodriguez"));
+        msg9.setNombreGrupo("Equipo Técnico");
+        messageList.add(msg9);
 
         for (Message msg : messageList) {
             insert(msg);
@@ -125,33 +142,118 @@ public class MessageDAO {
     }
 
     /**
-     * Obtiene los chats grupales únicos donde participa un usuario.
-     * Retorna un mensaje representativo de cada grupo.
+     * Obtiene todos los mensajes que involucran a un usuario específico.
+     * Incluye:
+     * - Mensajes privados donde es remitente o destinatario
+     * - Mensajes grupales donde está en la lista de participantes
      */
-    public List<Message> findGruposDelUsuario(String usuarioId) {
-        List<Message> todosGrupales = findByTipo("grupal");
-        List<Message> gruposDelUsuario = new ArrayList<>();
+    public List<Message> findMensajesDelUsuario(String usuarioId) {
+        List<Message> result = new ArrayList<>();
         
-        // Agrupa por lista de participantes única
+        // Mensajes privados donde es remitente o destinatario
+        for (Document doc : collection.find(
+                and(
+                    eq("tipo", "privado"),
+                    or(
+                        eq("remitenteId", usuarioId),
+                        eq("destinatarioId", usuarioId)
+                    )
+                )
+            )) {
+            result.add(documentToMessage(doc));
+        }
+        
+        // Mensajes grupales donde participa
+        for (Document doc : collection.find(
+                and(
+                    eq("tipo", "grupal"),
+                    eq("participantesGrupo", usuarioId)
+                )
+            )) {
+            result.add(documentToMessage(doc));
+        }
+        
+        return result;
+    }
+
+    /**
+     * Obtiene la conversación privada entre dos usuarios.
+     * Retorna todos los mensajes intercambiados ordenados por fecha.
+     */
+    public List<Message> findConversacionPrivada(String usuario1, String usuario2) {
+        List<Message> result = new ArrayList<>();
+        
+        for (Document doc : collection.find(
+                and(
+                    eq("tipo", "privado"),
+                    or(
+                        and(eq("remitenteId", usuario1), eq("destinatarioId", usuario2)),
+                        and(eq("remitenteId", usuario2), eq("destinatarioId", usuario1))
+                    )
+                )
+            ).sort(new Document("fechaEnvio", 1))) {
+            result.add(documentToMessage(doc));
+        }
+        
+        return result;
+    }
+
+    /**
+     * Obtiene todos los mensajes de un grupo específico por nombre.
+     */
+    public List<Message> findMensajesGrupo(String nombreGrupo) {
+        List<Message> result = new ArrayList<>();
+        
+        for (Document doc : collection.find(
+                and(
+                    eq("tipo", "grupal"),
+                    eq("nombreGrupo", nombreGrupo)
+                )
+            ).sort(new Document("fechaEnvio", 1))) {
+            result.add(documentToMessage(doc));
+        }
+        
+        return result;
+    }
+
+    /**
+     * Crea un nuevo mensaje de grupo.
+     */
+    public void enviarMensajeGrupo(String remitenteId, String nombreGrupo, 
+                                   List<String> participantes, String contenido) {
+        Message msg = new Message();
+        msg.setId(new ObjectId());
+        msg.setRemitenteId(remitenteId);
+        msg.setTipo("grupal");
+        msg.setContenido(contenido);
+        msg.setFechaEnvio(new Date());
+        msg.setParticipantesGrupo(participantes);
+        msg.setNombreGrupo(nombreGrupo);
+        
+        insert(msg);
+    }
+
+    /**
+     * Obtiene la lista de nombres de grupos únicos donde participa un usuario.
+     */
+    public List<String> findNombresGruposDelUsuario(String usuarioId) {
+        List<String> grupos = new ArrayList<>();
         java.util.Set<String> gruposVistos = new java.util.HashSet<>();
         
-        for (Message msg : todosGrupales) {
-            if (msg.getParticipantesGrupo() != null && 
-                msg.getParticipantesGrupo().contains(usuarioId)) {
-                
-                // Crear una clave única para este grupo ordenando los participantes
-                java.util.List<String> participantesOrdenados = new java.util.ArrayList<>(msg.getParticipantesGrupo());
-                java.util.Collections.sort(participantesOrdenados);
-                String claveGrupo = String.join(",", participantesOrdenados);
-                
-                if (!gruposVistos.contains(claveGrupo)) {
-                    gruposVistos.add(claveGrupo);
-                    gruposDelUsuario.add(msg);
-                }
+        for (Document doc : collection.find(
+                and(
+                    eq("tipo", "grupal"),
+                    eq("participantesGrupo", usuarioId)
+                )
+            )) {
+            String nombreGrupo = doc.getString("nombreGrupo");
+            if (nombreGrupo != null && !gruposVistos.contains(nombreGrupo)) {
+                gruposVistos.add(nombreGrupo);
+                grupos.add(nombreGrupo);
             }
         }
         
-        return gruposDelUsuario;
+        return grupos;
     }
 
     /**
@@ -196,6 +298,11 @@ public class MessageDAO {
             doc.append("participantesGrupo", msg.getParticipantesGrupo());
         }
 
+        // nombreGrupo solo para mensajes grupales
+        if (msg.getNombreGrupo() != null) {
+            doc.append("nombreGrupo", msg.getNombreGrupo());
+        }
+
         return doc;
     }
 
@@ -212,6 +319,9 @@ public class MessageDAO {
         @SuppressWarnings("unchecked")
         List<String> participantes = (List<String>) doc.get("participantesGrupo");
         msg.setParticipantesGrupo(participantes);
+        
+        // nombreGrupo puede ser null
+        msg.setNombreGrupo(doc.getString("nombreGrupo"));
         
         return msg;
     }

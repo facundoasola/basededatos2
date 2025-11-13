@@ -131,9 +131,12 @@ public class MainPoliglota {
         System.out.println("══ HISTORIAL DE PROCESOS");
         System.out.println("  [19] Ver Mis Procesos Ejecutados (CLIENT)");
         System.out.println("  [20] Historial Global de Procesos (ADMIN)");
+        System.out.println();
+        System.out.println("══ GESTIÓN FINANCIERA");
+        System.out.println("  [21] Saldos - Agregar/Consultar (CLIENT)");
         System.out.println("  [0]  Salir");
         System.out.println();
-        System.out.print("Seleccione una opción (0-20): ");
+        System.out.print("Seleccione una opción (0-21): ");
         
         int opcion = leerEntero();
         
@@ -197,6 +200,9 @@ public class MainPoliglota {
                 break;
             case 20:
                 ejecutarConPermiso(PermissionManager.VER_USUARIOS, MainPoliglota::verHistorialGlobalProcesos);
+                break;
+            case 21:
+                gestionarSaldos();
                 break;
             case 0:
                 return false;
@@ -746,22 +752,75 @@ public class MainPoliglota {
         System.out.println("\n┌──────────── FACTURAS (MySQL) ────────────┐");
         System.out.println();
         
+        if (usuarioActual == null) {
+            System.out.println("[X] Debe iniciar sesión para ver facturas.");
+            return;
+        }
+        
         try {
-            List<Factura> facturas = facturaDAO.getAll();
+            List<Factura> facturas;
             
-            System.out.println("[$] Total: " + facturas.size() + " facturas");
-            System.out.println("─".repeat(80));
+            // ADMIN ve todas las facturas, otros usuarios solo las suyas
+            if (rolActual.equals("ADMIN")) {
+                facturas = facturaDAO.getAll();
+                System.out.println("[$] Vista ADMIN - Total: " + facturas.size() + " facturas globales");
+            } else {
+                facturas = facturaDAO.findByUsuarioId(usuarioActual.getId());
+                System.out.println("[$] Mis facturas - Total: " + facturas.size());
+            }
+            
+            if (facturas.isEmpty()) {
+                System.out.println("[INFO] No hay facturas para mostrar.");
+                return;
+            }
+            
+            System.out.println("═".repeat(110));
+            System.out.printf("%-20s %-15s %-25s %-12s %-12s %-20s\n",
+                "NRO FACTURA", "USUARIO", "DESCRIPCIÓN", "MONTO", "ESTADO", "FECHA");
+            System.out.println("─".repeat(110));
             
             for (Factura f : facturas) {
-                System.out.printf("│ %s │ Usuario: %d │ $%.2f │ %s │\n",
+                // Obtener nombre de usuario si es ADMIN
+                String usuarioInfo = "";
+                if (rolActual.equals("ADMIN")) {
+                    Usuario u = usuarioDAO.findById(f.getUsuarioId());
+                    usuarioInfo = u != null ? u.getUsername() : "Usuario #" + f.getUsuarioId();
+                } else {
+                    usuarioInfo = usuarioActual.getUsername();
+                }
+                
+                String concepto = f.getConcepto();
+                if (concepto.length() > 25) {
+                    concepto = concepto.substring(0, 22) + "...";
+                }
+                
+                System.out.printf("%-20s %-15s %-25s $%11.2f %-12s %s\n",
                     f.getNumeroFactura(),
-                    f.getUsuarioId(),
+                    usuarioInfo,
+                    concepto,
                     f.getMonto(),
-                    f.getEstado()
+                    f.getEstado(),
+                    f.getFechaEmision()
                 );
             }
             
-            System.out.println("─".repeat(80));
+            System.out.println("─".repeat(110));
+            
+            // Estadísticas
+            double totalFacturado = facturas.stream()
+                .mapToDouble(f -> f.getMonto().doubleValue())
+                .sum();
+            long pendientes = facturas.stream()
+                .filter(f -> "PENDIENTE".equals(f.getEstado()))
+                .count();
+            long pagadas = facturas.stream()
+                .filter(f -> "PAGADA".equals(f.getEstado()))
+                .count();
+            
+            System.out.println("\n[STATS] Resumen:");
+            System.out.printf("  • Total facturado: $%.2f\n", totalFacturado);
+            System.out.printf("  • Facturas pagadas: %d\n", pagadas);
+            System.out.printf("  • Facturas pendientes: %d\n", pendientes);
             
         } catch (Exception e) {
             System.err.println("[X] Error: " + e.getMessage());
@@ -772,30 +831,54 @@ public class MainPoliglota {
     // ========== 9. MENSAJES MONGODB ==========
     
     private static void verMensajesMongoDB() {
-        System.out.println("\n┌──────────── MENSAJES (MongoDB) ────────────┐");
+        System.out.println("\n┌──────────── MIS MENSAJES (MongoDB) ────────────┐");
+        System.out.println("│   Solo mensajes donde estás involucrado       │");
+        System.out.println("└────────────────────────────────────────────────┘");
         System.out.println();
         
+        if (usuarioActual == null) {
+            System.out.println("[X] Debe iniciar sesión primero.");
+            return;
+        }
+        
         try {
-            List<Message> mensajes = messageDAO.findAll();
+            String usuarioActualUsername = usuarioActual.getUsername();
             
-            System.out.println("[MSG] Total: " + mensajes.size() + " mensajes");
-            System.out.println("─".repeat(80));
+            // Obtener SOLO los mensajes donde el usuario está involucrado
+            List<Message> mensajes = messageDAO.findMensajesDelUsuario(usuarioActualUsername);
             
-            int limite = Math.min(10, mensajes.size());
-            for (int i = 0; i < limite; i++) {
-                Message m = mensajes.get(i);
-                String tipo = "privado".equals(m.getTipo()) ? "Privado" : "Grupal";
-                String preview = m.getContenido().length() > 40 
-                    ? m.getContenido().substring(0, 40) + "..." 
-                    : m.getContenido();
-                System.out.printf("│ %s │ De: %s → Para: %s │ %s │\n", tipo, m.getRemitenteId(), m.getDestinatarioId(), preview);
+            System.out.println("[MSG] Tienes " + mensajes.size() + " mensajes");
+            System.out.println("─".repeat(90));
+            
+            if (mensajes.isEmpty()) {
+                System.out.println("   No tienes mensajes.");
+            } else {
+                int limite = Math.min(15, mensajes.size());
+                for (int i = 0; i < limite; i++) {
+                    Message m = mensajes.get(i);
+                    String preview = m.getContenido().length() > 45 
+                        ? m.getContenido().substring(0, 45) + "..." 
+                        : m.getContenido();
+                    
+                    if ("privado".equals(m.getTipo())) {
+                        String otro = m.getRemitenteId().equals(usuarioActualUsername) 
+                            ? m.getDestinatarioId() 
+                            : m.getRemitenteId();
+                        String direccion = m.getRemitenteId().equals(usuarioActualUsername) ? "→" : "←";
+                        System.out.printf("│ [PRIVADO] %s %s │ %s\n", direccion, otro, preview);
+                    } else {
+                        String direccion = m.getRemitenteId().equals(usuarioActualUsername) ? "→" : "←";
+                        System.out.printf("│ [GRUPO: %s] %s %s │ %s\n", 
+                            m.getNombreGrupo(), direccion, m.getRemitenteId(), preview);
+                    }
+                }
+                
+                if (mensajes.size() > 15) {
+                    System.out.println("   ... y " + (mensajes.size() - 15) + " mensajes más");
+                }
             }
             
-            if (mensajes.size() > 10) {
-                System.out.println("   ... y " + (mensajes.size() - 10) + " mensajes más");
-            }
-            
-            System.out.println("─".repeat(80));
+            System.out.println("─".repeat(90));
             
         } catch (Exception e) {
             System.err.println("[X] Error: " + e.getMessage());
@@ -828,7 +911,7 @@ public class MainPoliglota {
             }
             
             // PASO 2: Obtener chats grupales donde participa el usuario actual
-            List<Message> gruposDelUsuario = messageDAO.findGruposDelUsuario(usuarioActualUsername);
+            List<String> nombresGrupos = messageDAO.findNombresGruposDelUsuario(usuarioActualUsername);
             
             // Mostrar opciones
             System.out.println(" DESTINATARIOS DISPONIBLES:");
@@ -855,24 +938,15 @@ public class MainPoliglota {
             
             int offsetGrupal = otrosUsuarios.size();
             
-            if (gruposDelUsuario.isEmpty()) {
+            if (nombresGrupos.isEmpty()) {
                 System.out.println("   No perteneces a ningún chat grupal.");
             } else {
-                for (int i = 0; i < gruposDelUsuario.size(); i++) {
-                    Message grupoEjemplo = gruposDelUsuario.get(i);
-                    List<String> participantes = grupoEjemplo.getParticipantesGrupo();
+                for (int i = 0; i < nombresGrupos.size(); i++) {
+                    String nombreGrupo = nombresGrupos.get(i);
                     
-                    // Filtrar el usuario actual de la lista para mostrar
-                    List<String> otrosParticipantes = new ArrayList<>();
-                    for (String p : participantes) {
-                        if (!p.equals(usuarioActualUsername)) {
-                            otrosParticipantes.add(p);
-                        }
-                    }
-                    
-                    System.out.printf("   %d. [USERS] Grupo con: %s\n", 
+                    System.out.printf("   %d. [GRUPO] %s\n", 
                         (offsetGrupal + i + 1),
-                        String.join(", ", otrosParticipantes)
+                        nombreGrupo
                     );
                 }
             }
@@ -891,6 +965,7 @@ public class MainPoliglota {
             boolean esGrupal = false;
             String destinatarioId = null;
             List<String> participantesGrupo = null;
+            String nombreGrupo = null;
             
             // Determinar si es privado o grupal
             if (seleccion >= 1 && seleccion <= otrosUsuarios.size()) {
@@ -902,22 +977,19 @@ public class MainPoliglota {
                 System.out.println("\n📨 Enviando mensaje privado a: " + destinatario.getNombreCompleto());
                 
             } else if (seleccion > otrosUsuarios.size() && 
-                       seleccion <= (otrosUsuarios.size() + gruposDelUsuario.size())) {
+                       seleccion <= (otrosUsuarios.size() + nombresGrupos.size())) {
                 // Mensaje grupal
                 int indiceGrupo = seleccion - otrosUsuarios.size() - 1;
-                Message grupoSeleccionado = gruposDelUsuario.get(indiceGrupo);
-                participantesGrupo = new ArrayList<>(grupoSeleccionado.getParticipantesGrupo());
+                nombreGrupo = nombresGrupos.get(indiceGrupo);
+                
+                // Obtener los participantes del grupo desde un mensaje del grupo
+                List<Message> mensajesDelGrupo = messageDAO.findMensajesGrupo(nombreGrupo);
+                if (!mensajesDelGrupo.isEmpty()) {
+                    participantesGrupo = new ArrayList<>(mensajesDelGrupo.get(0).getParticipantesGrupo());
+                }
                 esGrupal = true;
                 
-                // Filtrar usuario actual para mostrar
-                List<String> otrosParticipantes = new ArrayList<>();
-                for (String p : participantesGrupo) {
-                    if (!p.equals(usuarioActualUsername)) {
-                        otrosParticipantes.add(p);
-                    }
-                }
-                
-                System.out.println("\n[USERS] Enviando mensaje grupal a: " + String.join(", ", otrosParticipantes));
+                System.out.println("\n[GRUPO] Enviando mensaje al grupo: " + nombreGrupo);
                 
             } else {
                 System.out.println("[X] Selección inválida.");
@@ -977,10 +1049,12 @@ public class MainPoliglota {
                 nuevoMensaje.setTipo("grupal");
                 nuevoMensaje.setDestinatarioId(null);
                 nuevoMensaje.setParticipantesGrupo(participantesGrupo);
+                nuevoMensaje.setNombreGrupo(nombreGrupo);
             } else {
                 nuevoMensaje.setTipo("privado");
                 nuevoMensaje.setDestinatarioId(destinatarioId);
                 nuevoMensaje.setParticipantesGrupo(null);
+                nuevoMensaje.setNombreGrupo(null);
             }
             
             messageDAO.insert(nuevoMensaje);
@@ -1395,17 +1469,15 @@ public class MainPoliglota {
             System.out.println("   Humedad mínima registrada: " + minHumGlobal + " %");
             System.out.println("   Total de ciudades monitoreadas: " + ciudades.size());
             
-        } catch (com.mongodb.MongoTimeoutException e) {
-            System.err.println("\n[X] Error: MongoDB no está disponible");
-            System.err.println("[INFO] Solución:");
-            System.err.println("   1. Ejecute 'start-mongodb.bat' como ADMINISTRADOR");
-            System.err.println("   2. O inicie el servicio manualmente:");
-            System.err.println("      - Abra CMD/PowerShell como administrador");
-            System.err.println("      - Ejecute: net start MongoDB");
         } catch (Exception e) {
             System.err.println("[X] Error al generar el informe: " + e.getMessage());
-            if (e.getMessage() != null && e.getMessage().contains("Connection refused")) {
-                System.err.println("[INFO] MongoDB no está corriendo. Use 'start-mongodb.bat'");
+            if (e.getMessage() != null && (e.getMessage().contains("Connection refused") || e.getMessage().contains("timeout"))) {
+                System.err.println("\n[INFO] MongoDB no está disponible");
+                System.err.println("[INFO] Solución:");
+                System.err.println("   1. Ejecute 'start-mongodb.bat' como ADMINISTRADOR");
+                System.err.println("   2. O inicie el servicio manualmente:");
+                System.err.println("      - Abra CMD/PowerShell como administrador");
+                System.err.println("      - Ejecute: net start MongoDB");
             }
         }
     }
@@ -1540,48 +1612,91 @@ public class MainPoliglota {
         System.out.println();
         
         try {
-            List<org.bson.Document> estadisticas = sensorDataDAO.getEstadisticasMensualesPorCiudad();
+            // Obtener lista de ciudades disponibles
+            List<String> ciudades = sensorDataDAO.getCiudadesDisponibles();
             
-            if (estadisticas.isEmpty()) {
-                System.out.println("[!] No hay datos disponibles para generar el reporte.");
+            if (ciudades.isEmpty()) {
+                System.out.println("[!] No hay ciudades con datos disponibles.");
                 return;
             }
             
-            System.out.println("[REPORT] Estadísticas mensuales de temperatura y humedad");
-            System.out.println("═".repeat(140));
+            // Mostrar ciudades disponibles
+            System.out.println("Ciudades disponibles:");
+            for (int i = 0; i < ciudades.size(); i++) {
+                System.out.println("  " + (i + 1) + ". " + ciudades.get(i));
+            }
+            System.out.println();
             
-            System.out.printf("\n%-20s %-15s %8s %6s │ %12s %12s %12s │ %12s %12s %12s │ %10s\n",
-                "CIUDAD", "PAÍS", "AÑO", "MES",
-                "TEMP PROM", "TEMP MAX", "TEMP MIN",
-                "HUM PROM", "HUM MAX", "HUM MIN",
-                "LECTURAS");
-            System.out.println("─".repeat(140));
+            // Solicitar ciudad
+            System.out.print("Ingrese el nombre de la ciudad: ");
+            String ciudadSeleccionada = scanner.nextLine().trim();
             
-            for (org.bson.Document doc : estadisticas) {
-                org.bson.Document id = (org.bson.Document) doc.get("_id");
-                String ciudad = id.getString("ciudad");
-                String pais = id.getString("pais");
-                int anio = id.getInteger("anio");
-                int mes = id.getInteger("mes");
-                
-                double tempProm = doc.getDouble("tempPromedio");
-                double tempMax = doc.getDouble("tempMax");
-                double tempMin = doc.getDouble("tempMin");
-                double humProm = doc.getDouble("humPromedio");
-                double humMax = doc.getDouble("humMax");
-                double humMin = doc.getDouble("humMin");
-                int lecturas = doc.getInteger("cantidadLecturas");
-                
-                System.out.printf("%-20s %-15s %8d %6d │ %12.1f %12.1f %12.1f │ %12.1f %12.1f %12.1f │ %10d\n",
-                    ciudad, pais, anio, mes,
-                    tempProm, tempMax, tempMin,
-                    humProm, humMax, humMin,
-                    lecturas);
+            // Validar que la ciudad existe
+            if (!ciudades.contains(ciudadSeleccionada)) {
+                System.out.println("[X] La ciudad '" + ciudadSeleccionada + "' no fue encontrada.");
+                System.out.println("    Asegúrese de escribir el nombre exacto (respetando mayúsculas).");
+                return;
             }
             
-            System.out.println("─".repeat(140));
-            System.out.println("[INFO] Total de registros mensuales: " + estadisticas.size());
+            // Solicitar fecha
+            System.out.print("Ingrese la fecha (dd/MM/yyyy): ");
+            String fechaStr = scanner.nextLine().trim();
             
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
+            java.util.Date fecha = sdf.parse(fechaStr);
+            
+            // Extraer mes y año de la fecha
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTime(fecha);
+            int mes = cal.get(java.util.Calendar.MONTH) + 1; // Calendar.MONTH es 0-based
+            int anio = cal.get(java.util.Calendar.YEAR);
+            
+            String[] meses = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", 
+                            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"};
+            String mesNombre = meses[mes - 1];
+            
+            System.out.println("\n[INFO] Buscando mediciones de " + ciudadSeleccionada + " en " + 
+                             mesNombre + " " + anio + "...");
+            
+            // Obtener todas las mediciones del mes
+            List<com.dbtest.model.mongo.SensorData> mediciones = 
+                sensorDataDAO.findByCiudadMesAnio(ciudadSeleccionada, mes, anio);
+            
+            if (mediciones.isEmpty()) {
+                System.out.println("\n[!] No se encontraron mediciones para " + ciudadSeleccionada + 
+                                 " en " + mesNombre + " " + anio);
+                return;
+            }
+            
+            System.out.println("\n[REPORT] Mediciones mensuales de: " + ciudadSeleccionada + 
+                             " (" + mesNombre + " " + anio + ")");
+            System.out.println("═".repeat(110));
+            
+            System.out.printf("\n%-4s %-20s %-15s %-20s │ %12s %12s │ %8s\n",
+                "#", "CIUDAD", "PAÍS", "FECHA/HORA",
+                "TEMP (°C)", "HUMEDAD (%)", "SENSOR");
+            System.out.println("─".repeat(110));
+            
+            int contador = 1;
+            for (com.dbtest.model.mongo.SensorData sensor : mediciones) {
+                java.text.SimpleDateFormat fechaFormat = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+                String fechaFormateada = fechaFormat.format(sensor.getFechaHora());
+                
+                System.out.printf("%-4d %-20s %-15s %-20s │ %12.1f %12.1f │ %8s\n",
+                    contador++,
+                    sensor.getUbicacion().getCiudad(),
+                    sensor.getUbicacion().getPais(),
+                    fechaFormateada,
+                    sensor.getValores().getTemperatura(),
+                    sensor.getValores().getHumedad(),
+                    sensor.getSensorId());
+            }
+            
+            System.out.println("─".repeat(110));
+            System.out.println("[INFO] Total de mediciones encontradas: " + mediciones.size());
+            
+        } catch (java.text.ParseException e) {
+            System.err.println("[X] Error al interpretar la fecha. Use el formato dd/MM/yyyy");
         } catch (Exception e) {
             System.err.println("[X] Error al generar reporte mensualizado: " + e.getMessage());
             e.printStackTrace();
@@ -1600,47 +1715,84 @@ public class MainPoliglota {
         System.out.println();
         
         try {
-            List<org.bson.Document> estadisticas = sensorDataDAO.getEstadisticasAnualesPorCiudad();
+            // Obtener lista de ciudades disponibles
+            List<String> ciudades = sensorDataDAO.getCiudadesDisponibles();
             
-            if (estadisticas.isEmpty()) {
-                System.out.println("[!] No hay datos disponibles para generar el reporte.");
+            if (ciudades.isEmpty()) {
+                System.out.println("[!] No hay ciudades con datos disponibles.");
                 return;
             }
             
-            System.out.println("[REPORT] Estadísticas anuales de temperatura y humedad");
-            System.out.println("═".repeat(130));
+            // Mostrar ciudades disponibles
+            System.out.println("Ciudades disponibles:");
+            for (int i = 0; i < ciudades.size(); i++) {
+                System.out.println("  " + (i + 1) + ". " + ciudades.get(i));
+            }
+            System.out.println();
             
-            System.out.printf("\n%-25s %-15s %8s │ %12s %12s %12s │ %12s %12s %12s │ %10s\n",
-                "CIUDAD", "PAÍS", "AÑO",
-                "TEMP PROM", "TEMP MAX", "TEMP MIN",
-                "HUM PROM", "HUM MAX", "HUM MIN",
-                "LECTURAS");
-            System.out.println("─".repeat(130));
+            // Solicitar ciudad
+            System.out.print("Ingrese el nombre de la ciudad: ");
+            String ciudadSeleccionada = scanner.nextLine().trim();
             
-            for (org.bson.Document doc : estadisticas) {
-                org.bson.Document id = (org.bson.Document) doc.get("_id");
-                String ciudad = id.getString("ciudad");
-                String pais = id.getString("pais");
-                int anio = id.getInteger("anio");
-                
-                double tempProm = doc.getDouble("tempPromedio");
-                double tempMax = doc.getDouble("tempMax");
-                double tempMin = doc.getDouble("tempMin");
-                double humProm = doc.getDouble("humPromedio");
-                double humMax = doc.getDouble("humMax");
-                double humMin = doc.getDouble("humMin");
-                int lecturas = doc.getInteger("cantidadLecturas");
-                
-                System.out.printf("%-25s %-15s %8d │ %12.1f %12.1f %12.1f │ %12.1f %12.1f %12.1f │ %10d\n",
-                    ciudad, pais, anio,
-                    tempProm, tempMax, tempMin,
-                    humProm, humMax, humMin,
-                    lecturas);
+            // Validar que la ciudad existe
+            if (!ciudades.contains(ciudadSeleccionada)) {
+                System.out.println("[X] La ciudad '" + ciudadSeleccionada + "' no fue encontrada.");
+                System.out.println("    Asegúrese de escribir el nombre exacto (respetando mayúsculas).");
+                return;
             }
             
-            System.out.println("─".repeat(130));
-            System.out.println("[INFO] Total de registros anuales: " + estadisticas.size());
+            // Solicitar fecha
+            System.out.print("Ingrese la fecha (dd/MM/yyyy): ");
+            String fechaStr = scanner.nextLine().trim();
             
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
+            java.util.Date fecha = sdf.parse(fechaStr);
+            
+            // Extraer año de la fecha
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTime(fecha);
+            int anio = cal.get(java.util.Calendar.YEAR);
+            
+            System.out.println("\n[INFO] Buscando mediciones de " + ciudadSeleccionada + " en el año " + anio + "...");
+            
+            // Obtener todas las mediciones del año
+            List<com.dbtest.model.mongo.SensorData> mediciones = 
+                sensorDataDAO.findByCiudadAnio(ciudadSeleccionada, anio);
+            
+            if (mediciones.isEmpty()) {
+                System.out.println("\n[!] No se encontraron mediciones para " + ciudadSeleccionada + 
+                                 " en el año " + anio);
+                return;
+            }
+            
+            System.out.println("\n[REPORT] Mediciones anuales de: " + ciudadSeleccionada + " (Año " + anio + ")");
+            System.out.println("═".repeat(110));
+            
+            System.out.printf("\n%-4s %-20s %-15s %-20s │ %12s %12s │ %8s\n",
+                "#", "CIUDAD", "PAÍS", "FECHA/HORA",
+                "TEMP (°C)", "HUMEDAD (%)", "SENSOR");
+            System.out.println("─".repeat(110));
+            
+            int contador = 1;
+            for (com.dbtest.model.mongo.SensorData sensor : mediciones) {
+                java.text.SimpleDateFormat fechaFormat = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+                String fechaFormateada = fechaFormat.format(sensor.getFechaHora());
+                
+                System.out.printf("%-4d %-20s %-15s %-20s │ %12.1f %12.1f │ %8s\n",
+                    contador++,
+                    sensor.getUbicacion().getCiudad(),
+                    sensor.getUbicacion().getPais(),
+                    fechaFormateada,
+                    sensor.getValores().getTemperatura(),
+                    sensor.getValores().getHumedad(),
+                    sensor.getSensorId());
+            }
+            
+            System.out.println("─".repeat(110));
+            System.out.println("[INFO] Total de mediciones encontradas: " + mediciones.size());
+            
+        } catch (java.text.ParseException e) {
+            System.err.println("[X] Error al interpretar la fecha. Use el formato dd/MM/yyyy");
         } catch (Exception e) {
             System.err.println("[X] Error al generar reporte anualizado: " + e.getMessage());
             e.printStackTrace();
@@ -2032,6 +2184,273 @@ public class MainPoliglota {
             
         } catch (Exception e) {
             System.err.println("[X] Error al obtener historial global: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+    
+    // ========== 21. GESTIÓN DE SALDOS (CLIENT) ==========
+    
+    /**
+     * Gestión de saldos para clientes (CLIENT).
+     * Permite agregar dinero a la cuenta y consultar saldo/crédito.
+     */
+    private static void gestionarSaldos() {
+        // Verificar que sea un usuario CLIENT
+        if (usuarioActual == null) {
+            System.out.println("\n[X] Debe iniciar sesión para acceder a esta función.");
+            return;
+        }
+        
+        if (!rolActual.equals("CLIENT")) {
+            System.out.println("\n[X] ACCESO DENEGADO");
+            System.out.println("   Esta función es exclusiva para clientes (CLIENT).");
+            System.out.println("   Tu rol actual: " + rolActual);
+            return;
+        }
+        
+        boolean continuar = true;
+        
+        while (continuar) {
+            System.out.println("\n╔═══════════════════════════════════════════════════════╗");
+            System.out.println("║           GESTIÓN DE SALDOS - CLIENTE                ║");
+            System.out.println("╚═══════════════════════════════════════════════════════╝");
+            System.out.println();
+            System.out.println("  [1] Consultar Saldo y Crédito");
+            System.out.println("  [2] Agregar Dinero a mi Cuenta");
+            System.out.println("  [0] Volver al Menú Principal");
+            System.out.println();
+            System.out.print("Seleccione una opción: ");
+            
+            int opcion = leerEntero();
+            scanner.nextLine(); // Consumir salto de línea
+            
+            switch (opcion) {
+                case 1:
+                    consultarSaldo();
+                    break;
+                case 2:
+                    agregarDinero();
+                    break;
+                case 0:
+                    continuar = false;
+                    break;
+                default:
+                    System.out.println("[X] Opción inválida");
+            }
+            
+            if (continuar && opcion != 0) {
+                pausa();
+            }
+        }
+    }
+    
+    /**
+     * Consulta el saldo y crédito disponible del cliente.
+     */
+    private static void consultarSaldo() {
+        System.out.println("\n┌──────────── CONSULTA DE SALDO ────────────┐");
+        System.out.println();
+        
+        try {
+            int usuarioId = usuarioActual.getId();
+            CuentaCorriente cuenta = cuentaCorrienteDAO.findByUsuarioId(usuarioId);
+            
+            if (cuenta == null) {
+                System.out.println("[!] No se encontró cuenta corriente para este usuario.");
+                System.out.println("   Contacte al administrador.");
+                return;
+            }
+            
+            double saldoActual = cuenta.getSaldo().doubleValue();
+            double limiteCredito = cuenta.getLimiteCredito().doubleValue();
+            
+            // Calcular crédito disponible (cuánto más puede gastar usando crédito)
+            double creditoDisponible;
+            if (saldoActual >= 0) {
+                creditoDisponible = limiteCredito; // Si tiene saldo positivo, tiene todo el crédito disponible
+            } else {
+                creditoDisponible = limiteCredito + saldoActual; // Si está en negativo, el crédito disponible se reduce
+            }
+            
+            double totalDisponible = saldoActual + limiteCredito;
+            
+            System.out.println("╔════════════════════════════════════════════════╗");
+            System.out.println("║           ESTADO DE CUENTA CORRIENTE           ║");
+            System.out.println("╚════════════════════════════════════════════════╝");
+            System.out.println();
+            System.out.println("👤 Cliente: " + usuarioActual.getNombreCompleto());
+            System.out.println("🆔 Usuario: " + usuarioActual.getUsername());
+            System.out.println();
+            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            System.out.printf("💰 SALDO ACTUAL:         $%,.2f\n", saldoActual);
+            System.out.printf("💳 CRÉDITO DISPONIBLE:   $%,.2f / $%,.2f\n", creditoDisponible, limiteCredito);
+            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            
+            System.out.printf("\n✓ TOTAL DISPONIBLE PARA CONSULTAS: $%,.2f\n", totalDisponible);
+            
+            // Mostrar estado del crédito
+            if (saldoActual < 0) {
+                double creditoUsado = Math.abs(saldoActual);
+                double porcentajeUsado = (creditoUsado / limiteCredito) * 100;
+                System.out.printf("\n⚠️  Usando crédito: $%,.2f (%.1f%% del límite)\n", creditoUsado, porcentajeUsado);
+                System.out.printf("    Crédito restante: $%,.2f\n", creditoDisponible);
+            } else {
+                System.out.println("\n✓ Saldo positivo - Crédito completo disponible");
+            }
+            
+        } catch (Exception e) {
+            System.err.println("[X] Error al consultar saldo: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+    
+    /**
+     * Permite al cliente agregar dinero a su cuenta.
+     * Si el saldo es negativo (usando crédito), primero lo restablece hasta 0.
+     * Una vez que el saldo llega a 0, continúa agregando al saldo positivo.
+     * El límite de crédito siempre es 5000.
+     */
+    private static void agregarDinero() {
+        System.out.println("\n┌──────────── AGREGAR DINERO ────────────┐");
+        System.out.println();
+        
+        try {
+            int usuarioId = usuarioActual.getId();
+            CuentaCorriente cuenta = cuentaCorrienteDAO.findByUsuarioId(usuarioId);
+            
+            if (cuenta == null) {
+                System.out.println("[!] No se encontró cuenta corriente para este usuario.");
+                return;
+            }
+            
+            double saldoActual = cuenta.getSaldo().doubleValue();
+            double limiteCredito = cuenta.getLimiteCredito().doubleValue();
+            double creditoRestante = limiteCredito + saldoActual;
+            
+            // Mostrar estado actual
+            System.out.println("📊 ESTADO ACTUAL:");
+            System.out.printf("  💰 Saldo:          $%,.2f\n", saldoActual);
+            System.out.printf("  💳 Crédito usado:  $%,.2f\n", saldoActual < 0 ? Math.abs(saldoActual) : 0.0);
+            System.out.printf("  📊 Límite crédito: $%,.2f\n", limiteCredito);
+            System.out.printf("  ✓ Disponible:      $%,.2f\n", creditoRestante);
+            System.out.println();
+            
+            // Solicitar monto
+            System.out.print("💵 Ingrese el monto a agregar: $");
+            double montoAgregar = leerDouble();
+            scanner.nextLine(); // Consumir salto de línea
+            
+            if (montoAgregar <= 0) {
+                System.out.println("[X] El monto debe ser mayor a 0.");
+                return;
+            }
+            
+            // Calcular nuevo saldo (simplemente sumamos el monto)
+            double nuevoSaldo = saldoActual + montoAgregar;
+            
+            // Calcular distribución para mostrar al usuario
+            double deudaActual = saldoActual < 0 ? Math.abs(saldoActual) : 0;
+            double montoParaPagarDeuda = Math.min(montoAgregar, deudaActual);
+            double montoParaSaldo = montoAgregar - montoParaPagarDeuda;
+            
+            // Calcular crédito disponible después de la operación
+            double creditoDisponibleNuevo;
+            if (nuevoSaldo >= 0) {
+                creditoDisponibleNuevo = limiteCredito;
+            } else {
+                creditoDisponibleNuevo = limiteCredito + nuevoSaldo;
+            }
+            
+            // Confirmar operación
+            System.out.println("\n┌────────── DISTRIBUCIÓN DEL DINERO ──────────┐");
+            System.out.printf("│ Monto total a agregar:    $%,.2f\n", montoAgregar);
+            System.out.println("├─────────────────────────────────────────────┤");
+            
+            if (montoParaPagarDeuda > 0) {
+                System.out.printf("│ → Pagar deuda/crédito:   $%,.2f\n", montoParaPagarDeuda);
+                double deudaRestante = deudaActual - montoParaPagarDeuda;
+                if (deudaRestante > 0) {
+                    System.out.printf("│   (Deuda restante: $%,.2f)\n", deudaRestante);
+                } else {
+                    System.out.println("│   (Deuda saldada ✓)");
+                }
+            }
+            
+            if (montoParaSaldo > 0) {
+                System.out.printf("│ → Agregar a saldo:       $%,.2f\n", montoParaSaldo);
+            }
+            
+            System.out.println("├─────────────────────────────────────────────┤");
+            System.out.printf("│ Saldo actual:             $%,.2f\n", saldoActual);
+            System.out.printf("│ Saldo nuevo:              $%,.2f\n", nuevoSaldo);
+            System.out.printf("│ Crédito disponible:       $%,.2f / $%,.2f\n", creditoDisponibleNuevo, limiteCredito);
+            System.out.println("└─────────────────────────────────────────────┘");
+            System.out.print("\n¿Confirmar operación? (S/N): ");
+            
+            String confirmacion = scanner.nextLine().trim().toUpperCase();
+            
+            if (!confirmacion.equals("S") && !confirmacion.equals("SI")) {
+                System.out.println("[X] Operación cancelada.");
+                return;
+            }
+            
+            // Ejecutar la operación
+            cuenta.setSaldo(new java.math.BigDecimal(nuevoSaldo));
+            cuenta.setUltimaActualizacion(new java.sql.Timestamp(System.currentTimeMillis()));
+            cuentaCorrienteDAO.update(cuenta);
+            
+            // Registrar movimiento
+            MovimientoCuenta movimiento = new MovimientoCuenta();
+            movimiento.setCuentaCorrienteId(cuenta.getId());
+            movimiento.setTipo("ACREDITACION");
+            movimiento.setMonto(new java.math.BigDecimal(montoAgregar));
+            
+            String descripcion = "Recarga de cuenta";
+            if (montoParaPagarDeuda > 0) {
+                descripcion += " - Pago de deuda: $" + String.format("%.2f", montoParaPagarDeuda);
+            }
+            if (montoParaSaldo > 0) {
+                descripcion += " - Incremento saldo: $" + String.format("%.2f", montoParaSaldo);
+            }
+            
+            movimiento.setDescripcion(descripcion);
+            movimiento.setSaldoAnterior(new java.math.BigDecimal(saldoActual));
+            movimiento.setSaldoNuevo(new java.math.BigDecimal(nuevoSaldo));
+            movimiento.setFechaMovimiento(new java.sql.Timestamp(System.currentTimeMillis()));
+            movimientoCuentaDAO.insert(movimiento);
+            
+            // Si el saldo pasó de negativo a positivo o cero, marcar facturas como pagadas
+            int facturasPagadas = 0;
+            if (saldoActual < 0 && nuevoSaldo >= 0) {
+                facturasPagadas = facturaDAO.marcarFacturasPendientesComoPagadas(usuarioId);
+                if (facturasPagadas > 0) {
+                    System.out.println("\n[FACTURAS] ¡Deuda saldada!");
+                    System.out.printf("   ✓ %d factura(s) pendiente(s) marcada(s) como PAGADA(S)\n", facturasPagadas);
+                }
+            }
+            
+            // Calcular crédito disponible final
+            double creditoDisponibleFinal;
+            if (nuevoSaldo >= 0) {
+                creditoDisponibleFinal = limiteCredito;
+            } else {
+                creditoDisponibleFinal = limiteCredito + nuevoSaldo;
+            }
+            
+            // Confirmación
+            System.out.println("\n[OK] ¡Operación exitosa!");
+            System.out.println("━".repeat(50));
+            System.out.printf("✓ Dinero agregado:       $%,.2f\n", montoAgregar);
+            System.out.printf("✓ Saldo nuevo:           $%,.2f\n", nuevoSaldo);
+            System.out.printf("✓ Crédito disponible:    $%,.2f / $%,.2f (límite fijo)\n", creditoDisponibleFinal, limiteCredito);
+            if (facturasPagadas > 0) {
+                System.out.printf("✓ Facturas pagadas:      %d\n", facturasPagadas);
+            }
+            System.out.println("━".repeat(50));
+            System.out.printf("\n💰 TOTAL DISPONIBLE: $%,.2f\n", nuevoSaldo + limiteCredito);
+            
+        } catch (Exception e) {
+            System.err.println("[X] Error al agregar dinero: " + e.getMessage());
             e.printStackTrace();
         }
     }
